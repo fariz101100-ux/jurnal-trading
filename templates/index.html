@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ stats.brand }} - Jurnal Trading & Pelacak Performa</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <style>
+    body { background-color: #F7F6F0; color: #1E2022; font-family: 'Inter', sans-serif; }
+    .card { background-color: #FFFFFF; border: 1px solid #E6E3D8; border-radius: 14px; }
+    .card-warm { background-color: #F2EFE6; border: 1px solid #E4E0D3; border-radius: 14px; }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    .text-profit { color: #1B6B50; }
+    .bg-profit { background-color: #1B6B50; }
+    .text-loss { color: #B83B2B; }
+    .bg-loss { background-color: #B83B2B; }
+    .tab-active { background-color: #C68B2C; color: #FFFFFF; }
+  </style>
+</head>
+<body class="p-4 md:p-8 max-w-6xl mx-auto">
+
+  <header class="flex flex-wrap justify-between items-center pb-5 mb-6 border-b border-[#E5E2D7]">
+    <div>
+      <h1 class="text-2xl font-extrabold tracking-tight">{{ stats.brand }}</h1>
+      <p class="text-xs uppercase tracking-widest text-gray-500 mt-0.5">Jurnal Trading & Pelacak Performa</p>
+    </div>
+    <div class="flex items-center gap-3 mt-2 sm:mt-0">
+      <span class="px-3 py-1 text-xs font-semibold rounded-full bg-[#F2EFE6] border border-[#E2DEC9] text-[#A46B1E]">
+        ● {{ stats.gaya }}
+      </span>
+      <span class="text-xs font-medium text-gray-500 mono">{{ stats.tanggal_hari_ini }}</span>
+    </div>
+  </header>
+
+  <div class="flex gap-2 mb-6 overflow-x-auto pb-1">
+    <button onclick="switchTab('tab1')" id="btn-tab1" class="tab-btn tab-active px-4 py-2 rounded-lg text-xs font-semibold transition">
+      1. Ringkasan Utama & Skor
+    </button>
+    <button onclick="switchTab('tab2')" id="btn-tab2" class="tab-btn bg-white border border-[#E5E2D7] px-4 py-2 rounded-lg text-xs font-semibold text-gray-600 transition">
+      2. Analitik Sesi, Jam & Pair
+    </button>
+    <button onclick="switchTab('tab3')" id="btn-tab3" class="tab-btn bg-white border border-[#E5E2D7] px-4 py-2 rounded-lg text-xs font-semibold text-gray-600 transition">
+      3. Kalender & Riwayat Periode
+    </button>
+  </div>
+
+  <div id="tab1" class="tab-content space-y-5">
+    <div class="card-warm p-4 flex items-center gap-3">
+      <span class="text-2xl">🐂</span>
+      <div>
+        <p class="font-bold text-sm">Bulli lagi semangat!</p>
+        <p class="text-xs text-gray-500">{{ stats.win_streak }} trade disiplin berturut-turut · Rekor kamu: {{ stats.max_win_streak }}</p>
+      </div>
+    </div>
+
+    <div class="card p-5">
+      <div class="flex justify-between items-center mb-2">
+        <span class="text-xs font-bold uppercase tracking-wider text-gray-500">Progres ke Target</span>
+        <span class="mono font-bold text-sm text-[#1B6B50]">{{ stats.progres_target_raw }}% <span class="text-gray-400 font-normal">/ 100.0%</span></span>
+      </div>
+      <div class="w-full bg-[#ECE9DF] h-2.5 rounded-full overflow-hidden">
+        <div class="bg-[#C68B2C] h-full rounded-full transition-all duration-500" style="width: {{ stats.progres_target }}%"></div>
+      </div>
+      <div class="flex justify-between text-xs text-gray-500 mt-2 mono">
+        <span>Saldo: Rp{{ "{:,.0f}".format(stats.saldo).replace(",", ".") }}</span>
+        <span>Target: Rp{{ "{:,.0f}".format(stats.target).replace(",", ".") }}</span>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <div class="card p-5">
+        <p class="text-xs uppercase tracking-wider text-gray-400 font-semibold">Saldo Akun</p>
+        <h2 class="text-3xl font-extrabold mono mt-1">Rp{{ "{:,.0f}".format(stats.saldo).replace(",", ".") }}</h2>
+        <p class="text-xs text-gray-500 mt-1">Modal/Kas Bersih: Rp{{ "{:,.0f}".format(stats.total_kas).replace(",", ".") }}</p>
+        <div class="h-36 mt-4">
+          <canvas id="dailyBarMini"></canvas>
+        </div>
+      </div>
+
+      <div class="card p-5">
+        <div class="flex justify-between items-start">
+          <div>
+            <p class="text-xs uppercase tracking-wider text-gray-400 font-semibold">Kurva Ekuitas (Net PnL)</p>
+            <h2 class="text-3xl font-extrabold mono mt-1 {{ 'text-profit' if stats.net_pnl >= 0 else 'text-loss' }}">
+              {{ '+' if stats.net_pnl > 0 else '' }}Rp{{ "{:,.0f}".format(stats.net_pnl).replace(",", ".") }}
+            </h2>
+          </div>
+        </div>
+        <div class="h-36 mt-4">
+          <canvas id="equityChart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <div class="card p-5">
+        <p class="text-xs uppercase tracking-wider text-gray-400 font-semibold">Win Rate</p>
+        <h3 class="text-3xl font-extrabold mono mt-1">{{ stats.win_rate }}%</h3>
+        <p class="text-xs text-gray-400 mt-1 mono">{{ stats.win_count }}W / {{ stats.loss_count }}L / {{ stats.be_count }}BE</p>
+      </div>
+      <div class="card p-5">
+        <p class="text-xs uppercase tracking-wider text-gray-400 font-semibold">Profit Factor</p>
+        <h3 class="text-3xl font-extrabold mono mt-1">{{ stats.profit_factor }}</h3>
+        <p class="text-xs text-gray-400 mt-1">Total profit ÷ total loss</p>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-2 md:grid-cols-3 gap-4">
+      <div class="card p-4">
+        <p class="text-[11px] uppercase text-gray-400 font-semibold">Ekspektasi</p>
+        <p class="text-lg font-bold mono mt-1">Rp{{ "{:,.0f}".format(stats.expectancy).replace(",", ".") }}</p>
+      </div>
+      <div class="card p-4">
+        <p class="text-[11px] uppercase text-gray-400 font-semibold">Rasio W/L</p>
+        <p class="text-lg font-bold mono mt-1">{{ stats.wl_ratio }}</p>
+      </div>
+      <div class="card p-4">
+        <p class="text-[11px] uppercase text-gray-400 font-semibold">Total Trade</p>
+        <p class="text-lg font-bold mono mt-1">{{ stats.total_trades }}</p>
+      </div>
+      <div class="card p-4">
+        <p class="text-[11px] uppercase text-gray-400 font-semibold">Hari Terbaik</p>
+        <p class="text-lg font-bold mono text-profit mt-1">+Rp{{ "{:,.0f}".format(stats.hari_terbaik.pnl).replace(",", ".") }}</p>
+        <p class="text-[11px] text-gray-400">{{ stats.hari_terbaik.tanggal }}</p>
+      </div>
+      <div class="card p-4">
+        <p class="text-[11px] uppercase text-gray-400 font-semibold">Hari Terburuk</p>
+        <p class="text-lg font-bold mono text-loss mt-1">Rp{{ "{:,.0f}".format(stats.hari_terburuk.pnl).replace(",", ".") }}</p>
+        <p class="text-[11px] text-gray-400">{{ stats.hari_terburuk.tanggal }}</p>
+      </div>
+      <div class="card p-4">
+        <p class="text-[11px] uppercase text-gray-400 font-semibold">Hari Trading</p>
+        <p class="text-lg font-bold mono mt-1">{{ stats.hari_trading }} Hari</p>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <div class="card p-5 flex flex-col justify-between">
+        <div>
+          <h4 class="font-bold text-sm mb-4">Arah Trading</h4>
+          <div class="flex items-center gap-6">
+            <div class="w-32 h-32">
+              <canvas id="directionChart"></canvas>
+            </div>
+            <div class="space-y-3 flex-1 text-xs">
+              <div class="flex justify-between">
+                <span><b class="text-profit">● Long:</b> {{ stats.long_count }} trade ({{ stats.long_wr }}% win)</span>
+                <span class="font-bold mono">{{ stats.long_pct }}%</span>
+              </div>
+              <div class="flex justify-between">
+                <span><b class="text-loss">● Short:</b> {{ stats.short_count }} trade ({{ stats.short_wr }}% win)</span>
+                <span class="font-bold mono">{{ stats.short_pct }}%</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-6 pt-4 border-t border-gray-100">
+          <p class="text-[11px] uppercase text-gray-400 font-semibold">Rata-rata Untung vs Rata-rata Rugi</p>
+          <div class="flex justify-between text-xs mono font-bold mt-2">
+            <span class="text-profit">+Rp{{ "{:,.0f}".format(stats.avg_win).replace(",", ".") }}</span>
+            <span class="text-loss">-Rp{{ "{:,.0f}".format(stats.avg_loss).replace(",", ".") }}</span>
+          </div>
+          <div class="w-full h-2.5 bg-loss rounded-full overflow-hidden flex mt-1.5">
+            {% set total_avg = stats.avg_win + stats.avg_loss %}
+            {% set win_bar = (stats.avg_win / total_avg * 100) if total_avg > 0 else 50 %}
+            <div class="bg-profit h-full" style="width: {{ win_bar }}%"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card p-5">
+        <h4 class="font-bold text-sm">Skor Trading</h4>
+        <p class="text-xs text-gray-400 mb-2">Gabungan win rate, profit factor, drawdown, dan konsistensi</p>
+        <div class="h-52">
+          <canvas id="radarChart"></canvas>
+        </div>
+        <div class="mt-3 pt-3 border-t border-gray-100 flex items-center justify-between">
+          <span class="text-2xl font-extrabold mono">{{ stats.skor_total }}</span>
+          <span class="text-xs font-bold uppercase text-gray-400">Skor Trading / 100</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="tab2" class="tab-content hidden space-y-5">
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <div class="card p-5">
+        <h4 class="font-bold text-sm mb-1">Hasil per Sesi</h4>
+        <p class="text-xs text-gray-400 mb-4">Asia (06-14 WIB), London (14-19 WIB), NY (19-06 WIB)</p>
+        <div class="space-y-3">
+          {% for sesi, nilai in stats.sesi_map.items() %}
+          <div class="flex items-center justify-between text-xs mono">
+            <span class="font-bold w-20">{{ sesi }}</span>
+            <div class="flex-1 mx-3 bg-gray-100 h-2.5 rounded-full overflow-hidden">
+              <div class="{{ 'bg-profit' if nilai >= 0 else 'bg-loss' }} h-full" style="width: 70%"></div>
+            </div>
+            <span class="font-bold {{ 'text-profit' if nilai >= 0 else 'text-loss' }}">
+              {{ '+' if nilai > 0 else '' }}Rp{{ "{:,.0f}".format(nilai).replace(",", ".") }}
+            </span>
+          </div>
+          {% else %}
+          <p class="text-xs text-gray-400">Belum ada data sesi.</p>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="card p-5">
+        <h4 class="font-bold text-sm mb-1">Hasil per Hari</h4>
+        <p class="text-xs text-gray-400 mb-4">Performa berdasarkan hari dalam seminggu</p>
+        <div class="space-y-2.5">
+          {% for hari, nilai in stats.hari_map.items() %}
+          <div class="flex items-center justify-between text-xs mono">
+            <span class="font-bold w-12">{{ hari }}</span>
+            <div class="flex-1 mx-3 bg-gray-100 h-2 rounded-full overflow-hidden">
+              {% if nilai != 0 %}
+              <div class="{{ 'bg-profit' if nilai > 0 else 'bg-loss' }} h-full" style="width: 65%"></div>
+              {% endif %}
+            </div>
+            <span class="font-bold {{ 'text-profit' if nilai > 0 else ('text-loss' if nilai < 0 else 'text-gray-400') }}">
+              Rp{{ "{:,.0f}".format(nilai).replace(",", ".") }}
+            </span>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+
+    <div class="card p-5 overflow-x-auto">
+      <h4 class="font-bold text-sm mb-1">Hasil per Pair</h4>
+      <p class="text-xs text-gray-400 mb-4">Pair mana yang menghasilkan dan mana yang menggerus saldo</p>
+      <table class="w-full text-left text-xs mono">
+        <thead>
+          <tr class="border-b border-gray-200 text-gray-400">
+            <th class="py-2">PAIR</th>
+            <th class="py-2 text-center">TOTAL TRADE</th>
+            <th class="py-2 text-center">WIN RATE</th>
+            <th class="py-2 text-center">PF</th>
+            <th class="py-2 text-right">NET PNL</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-100">
+          {% for p in stats.pair_list %}
+          <tr>
+            <td class="py-3 font-bold">{{ p.pair }}</td>
+            <td class="py-3 text-center">{{ p.total }}</td>
+            <td class="py-3 text-center">{{ p.win_rate }}%</td>
+            <td class="py-3 text-center">{{ p.pf }}</td>
+            <td class="py-3 text-right font-bold {{ 'text-profit' if p.net >= 0 else 'text-loss' }}">
+              {{ '+' if p.net > 0 else '' }}Rp{{ "{:,.0f}".format(p.net).replace(",", ".") }}
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="5" class="py-4 text-center text-gray-400">Belum ada transaksi selesai.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div id="tab3" class="tab-content hidden space-y-5">
+    <div class="card p-5">
+      <h4 class="font-bold text-sm mb-1">Kalender PnL Harian</h4>
+      <p class="text-xs text-gray-400 mb-4">Hijau = Hari Untung · Merah = Hari Rugi</p>
+      <div class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2.5">
+        {% for h in stats.harian_list %}
+        <div class="p-3 rounded-xl border {{ 'bg-[#E9F5F0] border-[#B7DFCE]' if h.pnl > 0 else ('bg-[#FCECE9] border-[#F2C1B9]' if h.pnl < 0 else 'bg-gray-50 border-gray-200') }}">
+          <p class="text-[11px] font-bold text-gray-500 mono">{{ h.tanggal }}</p>
+          <p class="text-sm font-extrabold mono mt-1 {{ 'text-profit' if h.pnl > 0 else ('text-loss' if h.pnl < 0 else 'text-gray-600') }}">
+            {{ '+' if h.pnl > 0 else '' }}Rp{{ "{:,.0f}".format(h.pnl).replace(",", ".") }}
+          </p>
+          <p class="text-[10px] text-gray-500 mt-0.5">{{ h.trades }} Trade</p>
+        </div>
+        {% else %}
+        <p class="text-xs text-gray-400 col-span-full">Belum ada riwayat harian.</p>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="card p-5 overflow-x-auto">
+      <h4 class="font-bold text-sm mb-4">Tabel Performa per Periode</h4>
+      <table class="w-full text-left text-xs mono">
+        <thead>
+          <tr class="border-b border-gray-200 text-gray-400">
+            <th class="py-2">PERIODE</th>
+            <th class="py-2 text-center">TRADE</th>
+            <th class="py-2 text-center">WIN RATE</th>
+            <th class="py-2 text-right">PNL BERSIH</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-100">
+          {% for h in stats.harian_list %}
+          {% set wr = (h.wins / h.trades * 100)|round|int if h.trades > 0 else 0 %}
+          <tr>
+            <td class="py-3 font-bold">{{ h.tanggal }}</td>
+            <td class="py-3 text-center">{{ h.trades }}</td>
+            <td class="py-3 text-center">{{ wr }}%</td>
+            <td class="py-3 text-right font-bold {{ 'text-profit' if h.pnl >= 0 else 'text-loss' }}">
+              {{ '+' if h.pnl > 0 else '' }}Rp{{ "{:,.0f}".format(h.pnl).replace(",", ".") }}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    function switchTab(tabId) {
+      document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+      document.querySelectorAll('.tab-btn').forEach(el => {
+        el.classList.remove('tab-active', 'text-white');
+        el.classList.add('bg-white', 'text-gray-600');
+      });
+      document.getElementById(tabId).classList.remove('hidden');
+      const activeBtn = document.getElementById('btn-' + tabId);
+      activeBtn.classList.add('tab-active');
+      activeBtn.classList.remove('bg-white', 'text-gray-600');
+    }
+
+    const eqData = {{ stats.equity_curve | tojson }};
+    const labels = eqData.length ? eqData.map(d => d.label) : ['Mulai'];
+    const pnlValues = eqData.length ? eqData.map(d => d.pnl) : [0];
+
+    new Chart(document.getElementById('equityChart'), {
+      type: 'line',
+      data: {
+        labels: labels,
+        datasets: [{
+          data: pnlValues,
+          borderColor: '#1B6B50',
+          backgroundColor: 'rgba(27, 107, 80, 0.1)',
+          fill: true,
+          tension: 0.3,
+          pointRadius: 3
+        }]
+      },
+      options: { plugins: { legend: { display: false } }, maintainAspectRatio: false }
+    });
+
+    const harianData = {{ stats.harian_list[:7] | reverse | list | tojson }};
+    new Chart(document.getElementById('dailyBarMini'), {
+      type: 'bar',
+      data: {
+        labels: harianData.map(d => d.tanggal.slice(5)),
+        datasets: [{
+          data: harianData.map(d => d.pnl),
+          backgroundColor: harianData.map(d => d.pnl >= 0 ? '#1B6B50' : '#B83B2B'),
+          borderRadius: 4
+        }]
+      },
+      options: { plugins: { legend: { display: false } }, maintainAspectRatio: false }
+    });
+
+    new Chart(document.getElementById('directionChart'), {
+      type: 'doughnut',
+      data: {
+        labels: ['Long', 'Short'],
+        datasets: [{
+          data: [{{ stats.long_count }}, {{ stats.short_count }}],
+          backgroundColor: ['#1B6B50', '#B83B2B'],
+          borderWidth: 0
+        }]
+      },
+      options: { cutout: '70%', plugins: { legend: { display: false } } }
+    });
+
+    new Chart(document.getElementById('radarChart'), {
+      type: 'radar',
+      data: {
+        labels: ['Profit Factor', 'Konsistensi', 'Kontrol DD', 'Win Rate', 'Rasio W/L'],
+        datasets: [{
+          data: {{ stats.radar | tojson }},
+          borderColor: '#C68B2C',
+          backgroundColor: 'rgba(198, 139, 44, 0.2)',
+          pointBackgroundColor: '#C68B2C'
+        }]
+      },
+      options: {
+        scales: { r: { min: 0, max: 100, ticks: { display: false } } },
+        plugins: { legend: { display: false } },
+        maintainAspectRatio: false
+      }
+    });
+
+    setInterval(() => location.reload(), 30000);
+  </script>
+</body>
+</html>
