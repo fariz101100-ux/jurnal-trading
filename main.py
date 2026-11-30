@@ -2,7 +2,8 @@ import os
 import sqlite3
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from flask import Flask, render_template, jsonify
 import telebot
 from telebot import types
@@ -18,7 +19,8 @@ TARGET_SALDO_AWAL  = 1000.00  # Target saldo awal ($1,000.00)
 PORT_WEB           = int(os.environ.get("PORT", 8080))
 # ==============================================================================
 
-WIB = timezone(timedelta(hours=7))
+# Menggunakan zona waktu resmi Jakarta (WIB)
+WIB = ZoneInfo("Asia/Jakarta")
 DB_NAME = "trading_journal_usd.db"
 
 app = Flask(__name__)
@@ -118,8 +120,10 @@ def cmd_start(message):
         bot.reply_to(message, f"⛔ Akses ditolak. ID Anda: `{message.chat.id}`", parse_mode="Markdown")
         return
     user_states.pop(message.chat.id, None)
+    now_str = datetime.now(WIB).strftime("%d-%m-%Y %H:%M WIB")
     pesan = (
         f"👋 Selamat datang di *{NAMA_BRAND}*!\n"
+        f"🕒 Waktu Jakarta: `{now_str}`\n"
         f"ID Akun Anda: `{message.chat.id}`\n\n"
         "Silakan pilih menu di bawah untuk mencatat transaksi atau melihat laporan:"
     )
@@ -258,11 +262,12 @@ def handle_steps(message):
     elif step == "input_entry":
         now_wib = datetime.now(WIB)
         sesi = deteksi_sesi(now_wib)
+        waktu_str = now_wib.strftime("%Y-%m-%d %H:%M:%S")
         conn = get_db()
         conn.execute("""
             INSERT INTO trades (kategori, broker, pair, arah, lot, entry_price, status, waktu_open, sesi)
             VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?)
-        """, (state["kategori"], state["broker"], state["pair"], state["arah"], state["lot"], text, now_wib.strftime("%Y-%m-%d %H:%M:%S"), sesi))
+        """, (state["kategori"], state["broker"], state["pair"], state["arah"], state["lot"], text, waktu_str, sesi))
         conn.commit()
         conn.close()
 
@@ -272,7 +277,8 @@ def handle_steps(message):
             f"• Instrumen: *{state['pair']}* ({state['kategori']})\n"
             f"• Akun: {state['broker']}\n"
             f"• Arah: *{state['arah']}* | Lot: *{state['lot']}*\n"
-            f"• Entry: `{text}` | Sesi: *{sesi}*\n\n"
+            f"• Entry: `{text}` | Sesi: *{sesi}*\n"
+            f"• Waktu: `{waktu_str} WIB`\n\n"
             "Klik *✅ Update Hasil Trade* jika posisi sudah ditutup."
         )
         bot.send_message(chat_id, pesan, parse_mode="Markdown", reply_markup=main_menu())
@@ -469,7 +475,7 @@ def hitung_statistik():
     return {
         "brand": NAMA_BRAND,
         "gaya": GAYA_TRADING,
-        "tanggal_hari_ini": datetime.now(WIB).strftime("%A, %d %b %Y").upper(),
+        "tanggal_hari_ini": datetime.now(WIB).strftime("%A, %d %b %Y - %H:%M WIB").upper(),
         "saldo": saldo,
         "total_kas": total_kas,
         "target": target,
