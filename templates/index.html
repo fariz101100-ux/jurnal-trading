@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>{{ stats.brand }} - Jurnal Trading & Pelacak Performa</title>
+  <title>{{ stats.brand }} - Jurnal Trading & Pelacak Performa (USD)</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
@@ -21,10 +21,11 @@
 </head>
 <body class="p-4 md:p-8 max-w-6xl mx-auto">
 
+  <!-- HEADER -->
   <header class="flex flex-wrap justify-between items-center pb-5 mb-6 border-b border-[#E5E2D7]">
     <div>
       <h1 class="text-2xl font-extrabold tracking-tight">{{ stats.brand }}</h1>
-      <p class="text-xs uppercase tracking-widest text-gray-500 mt-0.5">Jurnal Trading & Pelacak Performa</p>
+      <p class="text-xs uppercase tracking-widest text-gray-500 mt-0.5">Jurnal Trading & Pelacak Performa (USD)</p>
     </div>
     <div class="flex items-center gap-3 mt-2 sm:mt-0">
       <span class="px-3 py-1 text-xs font-semibold rounded-full bg-[#F2EFE6] border border-[#E2DEC9] text-[#A46B1E]">
@@ -34,6 +35,7 @@
     </div>
   </header>
 
+  <!-- NAVIGATION TABS -->
   <div class="flex gap-2 mb-6 overflow-x-auto pb-1">
     <button onclick="switchTab('tab1')" id="btn-tab1" class="tab-btn tab-active px-4 py-2 rounded-lg text-xs font-semibold transition">
       1. Ringkasan Utama & Skor
@@ -46,6 +48,7 @@
     </button>
   </div>
 
+  <!-- TAB 1 -->
   <div id="tab1" class="tab-content space-y-5">
     <div class="card-warm p-4 flex items-center gap-3">
       <span class="text-2xl">🐂</span>
@@ -64,16 +67,16 @@
         <div class="bg-[#C68B2C] h-full rounded-full transition-all duration-500" style="width: {{ stats.progres_target }}%"></div>
       </div>
       <div class="flex justify-between text-xs text-gray-500 mt-2 mono">
-        <span>Saldo: Rp{{ "{:,.0f}".format(stats.saldo).replace(",", ".") }}</span>
-        <span>Target: Rp{{ "{:,.0f}".format(stats.target).replace(",", ".") }}</span>
+        <span>Saldo: ${{ "{:,.2f}".format(stats.saldo) }}</span>
+        <span>Target: ${{ "{:,.2f}".format(stats.target) }}</span>
       </div>
     </div>
 
     <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
       <div class="card p-5">
         <p class="text-xs uppercase tracking-wider text-gray-400 font-semibold">Saldo Akun</p>
-        <h2 class="text-3xl font-extrabold mono mt-1">Rp{{ "{:,.0f}".format(stats.saldo).replace(",", ".") }}</h2>
-        <p class="text-xs text-gray-500 mt-1">Modal/Kas Bersih: Rp{{ "{:,.0f}".format(stats.total_kas).replace(",", ".") }}</p>
+        <h2 class="text-3xl font-extrabold mono mt-1">${{ "{:,.2f}".format(stats.saldo) }}</h2>
+        <p class="text-xs text-gray-500 mt-1">Modal/Kas Bersih: ${{ "{:,.2f}".format(stats.total_kas) }}</p>
         <div class="h-36 mt-4">
           <canvas id="dailyBarMini"></canvas>
         </div>
@@ -84,7 +87,7 @@
           <div>
             <p class="text-xs uppercase tracking-wider text-gray-400 font-semibold">Kurva Ekuitas (Net PnL)</p>
             <h2 class="text-3xl font-extrabold mono mt-1 {{ 'text-profit' if stats.net_pnl >= 0 else 'text-loss' }}">
-              {{ '+' if stats.net_pnl > 0 else '' }}Rp{{ "{:,.0f}".format(stats.net_pnl).replace(",", ".") }}
+              {{ '+' if stats.net_pnl > 0 else ('-' if stats.net_pnl < 0 else '') }}${{ "{:,.2f}".format(stats.net_pnl|abs) }}
             </h2>
           </div>
         </div>
@@ -110,7 +113,7 @@
     <div class="grid grid-cols-2 md:grid-cols-3 gap-4">
       <div class="card p-4">
         <p class="text-[11px] uppercase text-gray-400 font-semibold">Ekspektasi</p>
-        <p class="text-lg font-bold mono mt-1">Rp{{ "{:,.0f}".format(stats.expectancy).replace(",", ".") }}</p>
+        <p class="text-lg font-bold mono mt-1">{{ '-' if stats.expectancy < 0 else '' }}${{ "{:,.2f}".format(stats.expectancy|abs) }}</p>
       </div>
       <div class="card p-4">
         <p class="text-[11px] uppercase text-gray-400 font-semibold">Rasio W/L</p>
@@ -122,12 +125,12 @@
       </div>
       <div class="card p-4">
         <p class="text-[11px] uppercase text-gray-400 font-semibold">Hari Terbaik</p>
-        <p class="text-lg font-bold mono text-profit mt-1">+Rp{{ "{:,.0f}".format(stats.hari_terbaik.pnl).replace(",", ".") }}</p>
+        <p class="text-lg font-bold mono text-profit mt-1">+${{ "{:,.2f}".format(stats.hari_terbaik.pnl) }}</p>
         <p class="text-[11px] text-gray-400">{{ stats.hari_terbaik.tanggal }}</p>
       </div>
       <div class="card p-4">
         <p class="text-[11px] uppercase text-gray-400 font-semibold">Hari Terburuk</p>
-        <p class="text-lg font-bold mono text-loss mt-1">Rp{{ "{:,.0f}".format(stats.hari_terburuk.pnl).replace(",", ".") }}</p>
+        <p class="text-lg font-bold mono text-loss mt-1">{{ '-' if stats.hari_terburuk.pnl < 0 else '' }}${{ "{:,.2f}".format(stats.hari_terburuk.pnl|abs) }}</p>
         <p class="text-[11px] text-gray-400">{{ stats.hari_terburuk.tanggal }}</p>
       </div>
       <div class="card p-4">
@@ -160,8 +163,8 @@
         <div class="mt-6 pt-4 border-t border-gray-100">
           <p class="text-[11px] uppercase text-gray-400 font-semibold">Rata-rata Untung vs Rata-rata Rugi</p>
           <div class="flex justify-between text-xs mono font-bold mt-2">
-            <span class="text-profit">+Rp{{ "{:,.0f}".format(stats.avg_win).replace(",", ".") }}</span>
-            <span class="text-loss">-Rp{{ "{:,.0f}".format(stats.avg_loss).replace(",", ".") }}</span>
+            <span class="text-profit">+${{ "{:,.2f}".format(stats.avg_win) }}</span>
+            <span class="text-loss">-${{ "{:,.2f}".format(stats.avg_loss) }}</span>
           </div>
           <div class="w-full h-2.5 bg-loss rounded-full overflow-hidden flex mt-1.5">
             {% set total_avg = stats.avg_win + stats.avg_loss %}
@@ -185,6 +188,7 @@
     </div>
   </div>
 
+  <!-- TAB 2 -->
   <div id="tab2" class="tab-content hidden space-y-5">
     <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
       <div class="card p-5">
@@ -198,7 +202,7 @@
               <div class="{{ 'bg-profit' if nilai >= 0 else 'bg-loss' }} h-full" style="width: 70%"></div>
             </div>
             <span class="font-bold {{ 'text-profit' if nilai >= 0 else 'text-loss' }}">
-              {{ '+' if nilai > 0 else '' }}Rp{{ "{:,.0f}".format(nilai).replace(",", ".") }}
+              {{ '+' if nilai > 0 else ('-' if nilai < 0 else '') }}${{ "{:,.2f}".format(nilai|abs) }}
             </span>
           </div>
           {% else %}
@@ -220,7 +224,7 @@
               {% endif %}
             </div>
             <span class="font-bold {{ 'text-profit' if nilai > 0 else ('text-loss' if nilai < 0 else 'text-gray-400') }}">
-              Rp{{ "{:,.0f}".format(nilai).replace(",", ".") }}
+              {{ '-' if nilai < 0 else '' }}${{ "{:,.2f}".format(nilai|abs) }}
             </span>
           </div>
           {% endfor %}
@@ -249,7 +253,7 @@
             <td class="py-3 text-center">{{ p.win_rate }}%</td>
             <td class="py-3 text-center">{{ p.pf }}</td>
             <td class="py-3 text-right font-bold {{ 'text-profit' if p.net >= 0 else 'text-loss' }}">
-              {{ '+' if p.net > 0 else '' }}Rp{{ "{:,.0f}".format(p.net).replace(",", ".") }}
+              {{ '+' if p.net > 0 else ('-' if p.net < 0 else '') }}${{ "{:,.2f}".format(p.net|abs) }}
             </td>
           </tr>
           {% else %}
@@ -260,6 +264,7 @@
     </div>
   </div>
 
+  <!-- TAB 3 -->
   <div id="tab3" class="tab-content hidden space-y-5">
     <div class="card p-5">
       <h4 class="font-bold text-sm mb-1">Kalender PnL Harian</h4>
@@ -269,7 +274,7 @@
         <div class="p-3 rounded-xl border {{ 'bg-[#E9F5F0] border-[#B7DFCE]' if h.pnl > 0 else ('bg-[#FCECE9] border-[#F2C1B9]' if h.pnl < 0 else 'bg-gray-50 border-gray-200') }}">
           <p class="text-[11px] font-bold text-gray-500 mono">{{ h.tanggal }}</p>
           <p class="text-sm font-extrabold mono mt-1 {{ 'text-profit' if h.pnl > 0 else ('text-loss' if h.pnl < 0 else 'text-gray-600') }}">
-            {{ '+' if h.pnl > 0 else '' }}Rp{{ "{:,.0f}".format(h.pnl).replace(",", ".") }}
+            {{ '+' if h.pnl > 0 else ('-' if h.pnl < 0 else '') }}${{ "{:,.2f}".format(h.pnl|abs) }}
           </p>
           <p class="text-[10px] text-gray-500 mt-0.5">{{ h.trades }} Trade</p>
         </div>
@@ -298,7 +303,7 @@
             <td class="py-3 text-center">{{ h.trades }}</td>
             <td class="py-3 text-center">{{ wr }}%</td>
             <td class="py-3 text-right font-bold {{ 'text-profit' if h.pnl >= 0 else 'text-loss' }}">
-              {{ '+' if h.pnl > 0 else '' }}Rp{{ "{:,.0f}".format(h.pnl).replace(",", ".") }}
+              {{ '+' if h.pnl > 0 else ('-' if h.pnl < 0 else '') }}${{ "{:,.2f}".format(h.pnl|abs) }}
             </td>
           </tr>
           {% endfor %}
