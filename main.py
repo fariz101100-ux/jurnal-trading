@@ -1,30 +1,35 @@
 import os
 import sqlite3
-import threading
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
-from flask import Flask, render_template, jsonify
+from flask import Flask, render_template, jsonify, request, abort
 import telebot
 from telebot import types
 
 # ==============================================================================
-# 1. KONFIGURASI UTAMA (SUDAH DIISI SESUAI DATA ANDA)
+# 1. KONFIGURASI UTAMA (GUNAKAN ENVIRONMENT VARIABLES RAILWAY UNTUK KEAMANAN)
 # ==============================================================================
-TELEGRAM_BOT_TOKEN = "9011434124:AAEDYMdXVkYfj3c1093Iepo0p83DDWCizqY"
-TELEGRAM_CHAT_ID   = "6851320562"
+TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "9011434124:AAEDYMdXVkYfj3c1093Iepo0p83DDWCizqY")
+TELEGRAM_CHAT_ID   = os.environ.get("TELEGRAM_CHAT_ID", "6851320562")
 NAMA_BRAND         = "JURNAL TRADING MAS AJI ( JTMA )"
 GAYA_TRADING       = "SCALPING"
 TARGET_SALDO_AWAL  = 1000.00  # Target saldo awal ($1,000.00)
 PORT_WEB           = int(os.environ.get("PORT", 8080))
+RAILWAY_DOMAIN     = os.environ.get("RAILWAY_PUBLIC_DOMAIN", "")
 # ==============================================================================
 
 # Menggunakan zona waktu resmi Jakarta (WIB)
 WIB = ZoneInfo("Asia/Jakarta")
-DB_NAME = "trading_journal_usd.db"
+
+# Menyimpan database di folder /data jika Volume Railway terpasang
+if os.path.isdir("/data"):
+    DB_NAME = "/data/trading_journal_usd.db"
+else:
+    DB_NAME = "trading_journal_usd.db"
 
 app = Flask(__name__)
-bot = telebot.TeleBot(TELEGRAM_BOT_TOKEN)
+bot = telebot.TeleBot(TELEGRAM_BOT_TOKEN, threaded=False)
 user_states = {}
 
 
@@ -124,6 +129,7 @@ def cmd_start(message):
     pesan = (
         f"👋 Selamat datang di *{NAMA_BRAND}*!\n"
         f"🕒 Waktu Jakarta: `{now_str}`\n"
+        f"⚡ Mode: `Webhook (Hemat Kuota)`\n"
         f"ID Akun Anda: `{message.chat.id}`\n\n"
         "Silakan pilih menu di bawah untuk mencatat transaksi atau melihat laporan:"
     )
@@ -198,6 +204,7 @@ def send_summary(message):
     if not is_authorized(message):
         return
     stats = hitung_statistik()
+    web_url = f"https://{RAILWAY_DOMAIN}" if RAILWAY_DOMAIN else "Dashboard Web Railway"
     teks = (
         f"📊 *RINGKASAN {NAMA_BRAND}*\n"
         f"━━━━━━━━━━━━━━━━━━━━\n"
@@ -206,7 +213,9 @@ def send_summary(message):
         f"📈 *Profit Bersih:* {format_usd(stats['net_pnl'])}\n"
         f"🏆 *Win Rate:* {stats['win_rate']}% ({stats['win_count']}W / {stats['loss_count']}L / {stats['be_count']}BE)\n"
         f"⚖️ *Profit Factor:* {stats['profit_factor']}\n"
-        f"🔥 *Streak Disiplin:* {stats['win_streak']}x Menang Beruntun"
+        f"🔥 *Streak Disiplin:* {stats['win_streak']}x Menang Beruntun\n"
+        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"🌐 *Web:* {web_url}"
     )
     bot.send_message(message.chat.id, teks, parse_mode="Markdown", reply_markup=main_menu())
 
@@ -529,21 +538,46 @@ def api_stats():
 
 
 # ==============================================================================
-# 5. MENJALANKAN WEB & BOT SECARA BERSAMAAN
+# 5. ENDPOINT WEBHOOK TELEGRAM & INISIALISASI
 # ==============================================================================
-def run_bot():
-    print("🤖 Bot Telegram berjalan...")
-    while True:
+WEBHOOK_PATH = f"/webhook/{TELEGRAM_BOT_TOKEN}"
+
+
+@app.route(WEBHOOK_PATH, methods=["POST"])
+def receive_webhook():
+    if request.headers.get("content-type") == "application/json":
+        json_string = request.get_data().decode("utf-8")
+        update = telebot.types.Update.de_json(json_string)
+        bot.process_new_updates([update])
+        return "", 200
+    else:
+        abort(403)
+
+
+@app.route("/set-webhook")
+def manual_set_webhook():
+    domain = RAILWAY_DOMAIN or request.host
+    webhook_url = f"https://{domain}{WEBHOOK_PATH}"
+    bot.remove_webhook()
+    time.sleep(0.5)
+    sukses = bot.set_webhook(url=webhook_url)
+    return jsonify({"status": "ok" if sukses else "gagal", "webhook_url": webhook_url})
+
+
+def setup_webhook_otomatis():
+    if RAILWAY_DOMAIN:
+        webhook_url = f"https://{RAILWAY_DOMAIN}{WEBHOOK_PATH}"
         try:
-            bot.infinity_polling(timeout=60, long_polling_timeout=60)
+            bot.remove_webhook()
+            time.sleep(0.5)
+            bot.set_webhook(url=webhook_url)
+            print(f"✅ Webhook aktif di: {webhook_url}")
         except Exception as e:
-            print(f"Koneksi bot terputus, mencoba ulang dalam 5 detik... ({e})")
-            time.sleep(5)
+            print(f"⚠️ Gagal mengatur webhook otomatis: {e}")
 
 
 init_db()
-t = threading.Thread(target=run_bot, daemon=True)
-t.start()
+setup_webhook_otomatis()
 
 if __name__ == "__main__":
     print(f"🌐 Web Dashboard aktif di http://0.0.0.0:{PORT_WEB}")
