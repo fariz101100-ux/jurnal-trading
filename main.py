@@ -8,7 +8,7 @@ import telebot
 from telebot import types
 
 # ==============================================================================
-# 1. KONFIGURASI UTAMA (GANTI BAGIAN INI SAJA)
+# 1. KONFIGURASI UTAMA (SUDAH DIISI SESUAI DATA ANDA)
 # ==============================================================================
 TELEGRAM_BOT_TOKEN = "9011434124:AAEDYMdXVkYfj3c1093Iepo0p83DDWCizqY"
 TELEGRAM_CHAT_ID   = "6851320562"
@@ -19,11 +19,11 @@ PORT_WEB           = int(os.environ.get("PORT", 8080))
 # ==============================================================================
 
 WIB = timezone(timedelta(hours=7))
-DB_NAME = "trading_journal.db"
+DB_NAME = "trading_journal_usd.db"
 
 app = Flask(__name__)
 bot = telebot.TeleBot(TELEGRAM_BOT_TOKEN)
-user_states = {}  # Menyimpan alur input sementara per user
+user_states = {}
 
 
 # ==============================================================================
@@ -109,8 +109,6 @@ def main_menu():
 
 
 def is_authorized(message):
-    if str(TELEGRAM_CHAT_ID) == "ISI_ID_AKUN_TELEGRAM_ANDA_DISINI":
-        return True
     return str(message.chat.id) == str(TELEGRAM_CHAT_ID)
 
 
@@ -120,34 +118,30 @@ def cmd_start(message):
         bot.reply_to(message, f"⛔ Akses ditolak. ID Anda: `{message.chat.id}`", parse_mode="Markdown")
         return
     user_states.pop(message.chat.id, None)
-    bot.send_message(
-        message.chat.id,
-        f"👋 Selamat datang di *{NAMA_BRAND}*!
-"
-        f"ID Akun Anda: `{message.chat.id}`
-
-"
-        "Silakan pilih menu di bawah untuk mencatat transaksi atau melihat laporan:",
-        parse_mode="Markdown",
-        reply_markup=main_menu()
+    pesan = (
+        f"👋 Selamat datang di *{NAMA_BRAND}*!\n"
+        f"ID Akun Anda: `{message.chat.id}`\n\n"
+        "Silakan pilih menu di bawah untuk mencatat transaksi atau melihat laporan:"
     )
+    bot.send_message(message.chat.id, pesan, parse_mode="Markdown", reply_markup=main_menu())
 
 
 @bot.message_handler(func=lambda m: m.text in ["🟢 Trade Long (Buy)", "🔴 Trade Short (Sell)"])
 def start_trade(message):
-    if not is_authorized(message): return
+    if not is_authorized(message):
+        return
     arah = "Long" if "Long" in message.text else "Short"
     user_states[message.chat.id] = {"step": "pilih_kategori", "arah": arah}
 
     markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=3)
     markup.add("Forex", "Crypto", "Index", "Saham", "Komoditas", "❌ Batal")
-    bot.send_message(message.chat.id, f"📌 Arah: *{arah}*
-Pilih kategori instrumen:", parse_mode="Markdown", reply_markup=markup)
+    bot.send_message(message.chat.id, f"📌 Arah: *{arah}*\nPilih kategori instrumen:", parse_mode="Markdown", reply_markup=markup)
 
 
 @bot.message_handler(func=lambda m: m.text == "✅ Update Hasil Trade")
 def list_open_trades(message):
-    if not is_authorized(message): return
+    if not is_authorized(message):
+        return
     conn = get_db()
     opens = conn.execute("SELECT * FROM trades WHERE status = 'OPEN' ORDER BY id DESC").fetchall()
     conn.close()
@@ -168,68 +162,55 @@ def callback_select_trade(call):
     trade_id = int(call.data.split("_")[1])
     user_states[call.message.chat.id] = {"step": "input_pnl", "trade_id": trade_id}
     bot.answer_callback_query(call.id)
-    bot.send_message(
-        call.message.chat.id,
-        f"💰 Masukkan hasil **Profit / Loss (dalam USD $)** untuk Trade #{trade_id}:
-
-"
-        "• Jika Profit ketik angka positif, contoh: `25.50` atau `100`
-"
-        "• Jika Loss ketik tanda minus, contoh: `-12.30`
-"
-        "• Jika Impas (BE) ketik: `0`",
-        parse_mode="Markdown",
-        reply_markup=types.ReplyKeyboardRemove()
+    pesan = (
+        f"💰 Masukkan hasil **Profit / Loss (dalam Dolar $)** untuk Trade #{trade_id}:\n\n"
+        "• Jika Profit ketik angka positif, contoh: `25.50`\n"
+        "• Jika Loss ketik tanda minus, contoh: `-12.00`\n"
+        "• Jika Impas (BE) ketik: `0`"
     )
+    bot.send_message(call.message.chat.id, pesan, parse_mode="Markdown", reply_markup=types.ReplyKeyboardRemove())
 
 
 @bot.message_handler(func=lambda m: m.text == "💳 Deposit / Withdraw")
 def start_kas(message):
-    if not is_authorized(message): return
+    if not is_authorized(message):
+        return
     user_states[message.chat.id] = {"step": "pilih_kas"}
     markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
     markup.add("📥 Deposit", "📤 Withdraw", "❌ Batal")
-    bot.send_message(message.chat.id, "Pilih jenis transaksi dana:", reply_markup=markup)
+    bot.send_message(message.chat.id, "Pilih jenis transaksi dana ($):", reply_markup=markup)
 
 
 @bot.message_handler(func=lambda m: m.text == "🎯 Ubah Target Saldo")
 def start_target(message):
-    if not is_authorized(message): return
+    if not is_authorized(message):
+        return
     user_states[message.chat.id] = {"step": "input_target"}
-    bot.send_message(message.chat.id, "🎯 Masukkan nominal **Target Saldo** baru dalam USD $ (contoh: `1000` atau `2500.50`):", parse_mode="Markdown")
+    bot.send_message(message.chat.id, "🎯 Masukkan nominal **Target Saldo** baru dalam Dolar (contoh: `1000` atau `2500.50`):", parse_mode="Markdown")
 
 
 @bot.message_handler(func=lambda m: m.text == "📊 Laporan Harian & Web")
 def send_summary(message):
-    if not is_authorized(message): return
+    if not is_authorized(message):
+        return
     stats = hitung_statistik()
     teks = (
-        f"📊 *RINGKASAN PERFORMA {NAMA_BRAND}*
-"
-        f"━━━━━━━━━━━━━━━━━━━━
-"
-        f"💵 *Saldo Saat Ini:* {format_usd(stats['saldo'])}
-"
-        f"🎯 *Target Saldo:* {format_usd(stats['target'])} ({stats['progres_target_raw']}%)
-"
-        f"📈 *Profit Bersih:* {format_usd(stats['net_pnl'])}
-"
-        f"🏆 *Win Rate:* {stats['win_rate']}% ({stats['win_count']}W / {stats['loss_count']}L / {stats['be_count']}BE)
-"
-        f"⚖️ *Profit Factor:* {stats['profit_factor']}
-"
-        f"🔥 *Streak Disiplin:* {stats['win_streak']}x Menang Beruntun
-"
-        f"━━━━━━━━━━━━━━━━━━━━
-"
-        f"🌐 Silakan cek halaman Web Dashboard Anda untuk melihat grafik terbaru."
+        f"📊 *RINGKASAN {NAMA_BRAND}*\n"
+        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"💵 *Saldo Saat Ini:* {format_usd(stats['saldo'])}\n"
+        f"🎯 *Target Saldo:* {format_usd(stats['target'])} ({stats['progres_target']}%)\n"
+        f"📈 *Profit Bersih:* {format_usd(stats['net_pnl'])}\n"
+        f"🏆 *Win Rate:* {stats['win_rate']}% ({stats['win_count']}W / {stats['loss_count']}L / {stats['be_count']}BE)\n"
+        f"⚖️ *Profit Factor:* {stats['profit_factor']}\n"
+        f"🔥 *Streak Disiplin:* {stats['win_streak']}x Menang Beruntun"
     )
     bot.send_message(message.chat.id, teks, parse_mode="Markdown", reply_markup=main_menu())
 
 
 @bot.message_handler(func=lambda m: True)
 def handle_steps(message):
-    if not is_authorized(message): return
+    if not is_authorized(message):
+        return
     chat_id = message.chat.id
     text = message.text.strip()
 
@@ -245,7 +226,6 @@ def handle_steps(message):
 
     step = state.get("step")
 
-    # --- ALUR CATAT TRADE ---
     if step == "pilih_kategori":
         state["kategori"] = text
         state["step"] = "pilih_broker"
@@ -258,7 +238,7 @@ def handle_steps(message):
         state["step"] = "input_pair"
         markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=3)
         markup.add("EURUSD", "XAUUSD", "GBPUSD", "US100", "BTCUSD", "USDJPY", "❌ Batal")
-        bot.send_message(chat_id, "💱 Pilih atau ketik *Pair / Simbol* (misal: `EURUSD`, `XAUUSD`, `BTCUSD`):", parse_mode="Markdown", reply_markup=markup)
+        bot.send_message(chat_id, "💱 Pilih atau ketik *Pair / Simbol* (misal: `EURUSD`, `XAUUSD`):", parse_mode="Markdown", reply_markup=markup)
 
     elif step == "input_pair":
         state["pair"] = text.upper()
@@ -287,25 +267,16 @@ def handle_steps(message):
         conn.close()
 
         user_states.pop(chat_id, None)
-        bot.send_message(
-            chat_id,
-            f"✅ *POSISI TERCATAT (OPEN)*
-"
-            f"• Instrumen: *{state['pair']}* ({state['kategori']})
-"
-            f"• Akun: {state['broker']}
-"
-            f"• Arah: *{state['arah']}* | Lot: *{state['lot']}*
-"
-            f"• Entry: `{text}` | Sesi: *{sesi}*
-
-"
-            "Klik *✅ Update Hasil Trade* jika posisi sudah ditutup.",
-            parse_mode="Markdown",
-            reply_markup=main_menu()
+        pesan = (
+            f"✅ *POSISI TERCATAT (OPEN)*\n"
+            f"• Instrumen: *{state['pair']}* ({state['kategori']})\n"
+            f"• Akun: {state['broker']}\n"
+            f"• Arah: *{state['arah']}* | Lot: *{state['lot']}*\n"
+            f"• Entry: `{text}` | Sesi: *{sesi}*\n\n"
+            "Klik *✅ Update Hasil Trade* jika posisi sudah ditutup."
         )
+        bot.send_message(chat_id, pesan, parse_mode="Markdown", reply_markup=main_menu())
 
-    # --- ALUR UPDATE PNL ---
     elif step == "input_pnl":
         try:
             pnl = float(text.replace("$", "").replace(",", "."))
@@ -322,32 +293,24 @@ def handle_steps(message):
             user_states.pop(chat_id, None)
             stats = hitung_statistik()
             ikon = "🟢 PROFIT" if pnl > 0 else ("🔴 LOSS" if pnl < 0 else "⚪ IMPAS (BE)")
-            bot.send_message(
-                chat_id,
-                f"🏁 *TRADE #{state['trade_id']} SELESAI*
-"
-                f"• Hasil: *{ikon}* ({format_usd(pnl)})
-"
-                f"• Saldo Terbaru: *{format_usd(stats['saldo'])}*
-"
-                f"• Progres Target: *{stats['progres_target_raw']}%*
-
-"
-                "Grafik Web Dashboard telah diperbarui otomatis!",
-                parse_mode="Markdown",
-                reply_markup=main_menu()
+            pesan = (
+                f"🏁 *TRADE #{state['trade_id']} SELESAI*\n"
+                f"• Hasil: *{ikon}* ({format_usd(pnl)})\n"
+                f"• Saldo Terbaru: *{format_usd(stats['saldo'])}*\n"
+                f"• Progres Target: *{stats['progres_target']}%*\n\n"
+                "Grafik Web Dashboard telah diperbarui otomatis!"
             )
+            bot.send_message(chat_id, pesan, parse_mode="Markdown", reply_markup=main_menu())
         except ValueError:
-            bot.send_message(chat_id, "⚠️ Masukkan angka nominal USD yang valid (contoh: `25.50` atau `-10.00`):")
+            bot.send_message(chat_id, "⚠️ Masukkan angka Dolar yang valid (contoh: `25.50` atau `-10.00`):")
 
-    # --- ALUR DEPOSIT / WITHDRAW ---
     elif step == "pilih_kas":
         if text not in ["📥 Deposit", "📤 Withdraw"]:
             bot.send_message(chat_id, "Pilih tombol Deposit atau Withdraw.")
             return
         state["tipe_kas"] = "DEPOSIT" if "Deposit" in text else "WITHDRAW"
         state["step"] = "input_nominal_kas"
-        bot.send_message(chat_id, f"Masukkan nominal **{state['tipe_kas']}** dalam USD $ (contoh: `100` atau `250.50`):", parse_mode="Markdown", reply_markup=types.ReplyKeyboardRemove())
+        bot.send_message(chat_id, f"Masukkan nominal **{state['tipe_kas']}** dalam Dolar ($) (contoh: `100` atau `250.50`):", parse_mode="Markdown", reply_markup=types.ReplyKeyboardRemove())
 
     elif step == "input_nominal_kas":
         try:
@@ -362,20 +325,15 @@ def handle_steps(message):
 
             user_states.pop(chat_id, None)
             stats = hitung_statistik()
-            bot.send_message(
-                chat_id,
-                f"✅ *{state['tipe_kas']} BERHASIL DICATAT*
-"
-                f"• Nominal: *{format_usd(nom)}*
-"
-                f"• Saldo Terkini: *{format_usd(stats['saldo'])}*",
-                parse_mode="Markdown",
-                reply_markup=main_menu()
+            pesan = (
+                f"✅ *{state['tipe_kas']} BERHASIL DICATAT*\n"
+                f"• Nominal: *{format_usd(nom)}*\n"
+                f"• Saldo Terkini: *{format_usd(stats['saldo'])}*"
             )
+            bot.send_message(chat_id, pesan, parse_mode="Markdown", reply_markup=main_menu())
         except ValueError:
-            bot.send_message(chat_id, "⚠️ Masukkan angka USD yang valid:")
+            bot.send_message(chat_id, "⚠️ Masukkan angka Dolar yang valid:")
 
-    # --- ALUR TARGET SALDO ---
     elif step == "input_target":
         try:
             target_baru = abs(float(text.replace("$", "").replace(",", ".")))
@@ -386,7 +344,7 @@ def handle_steps(message):
             user_states.pop(chat_id, None)
             bot.send_message(chat_id, f"🎯 Target saldo diperbarui menjadi *{format_usd(target_baru)}*!", parse_mode="Markdown", reply_markup=main_menu())
         except ValueError:
-            bot.send_message(chat_id, "⚠️ Masukkan angka target USD yang valid:")
+            bot.send_message(chat_id, "⚠️ Masukkan angka target yang valid:")
 
 
 # ==============================================================================
@@ -421,7 +379,6 @@ def hitung_statistik():
     wl_ratio = round(avg_win / avg_loss, 2) if avg_loss > 0 else 0
     expectancy = round(net_pnl / total_trades, 2) if total_trades > 0 else 0
 
-    # Kurva ekuitas & Drawdown
     equity_curve = []
     running_pnl = 0
     peak = 0
@@ -441,7 +398,6 @@ def hitung_statistik():
 
     max_dd_pct = round((max_dd / (total_kas + peak) * 100), 2) if (total_kas + peak) > 0 else 0
 
-    # Streak
     cur_win, max_win, cur_loss, max_loss = 0, 0, 0, 0
     for t in trades:
         if t["pnl"] > 0:
@@ -453,13 +409,11 @@ def hitung_statistik():
             cur_win = 0
             max_loss = max(max_loss, cur_loss)
 
-    # Long vs Short
     longs = [t for t in trades if t["arah"] == "Long"]
     shorts = [t for t in trades if t["arah"] == "Short"]
     long_win_rate = round(len([t for t in longs if t["pnl"] > 0]) / len(longs) * 100) if longs else 0
     short_win_rate = round(len([t for t in shorts if t["pnl"] > 0]) / len(shorts) * 100) if shorts else 0
 
-    # Per Pair, Per Sesi, Per Hari
     pair_map, sesi_map, harian_map, jam_map = {}, {}, {}, {}
     nama_hari = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"]
     hari_map = {h: 0.0 for h in nama_hari}
@@ -476,21 +430,21 @@ def hitung_statistik():
             pair_map[p]["gl"] += abs(t["pnl"])
 
         s = t["sesi"] or "NY"
-        sesi_map[s] = sesi_map.get(s, 0.0) + t["pnl"]
+        sesi_map[s] = round(sesi_map.get(s, 0.0) + t["pnl"], 2)
 
         tgl = t["waktu_close"][:10]
         harian_map.setdefault(tgl, {"tanggal": tgl, "trades": 0, "wins": 0, "pnl": 0.0})
         harian_map[tgl]["trades"] += 1
-        harian_map[tgl]["pnl"] += t["pnl"]
+        harian_map[tgl]["pnl"] = round(harian_map[tgl]["pnl"] + t["pnl"], 2)
         if t["pnl"] > 0:
             harian_map[tgl]["wins"] += 1
 
         dt = datetime.strptime(t["waktu_close"], "%Y-%m-%d %H:%M:%S")
         h_idx = nama_hari[dt.weekday()]
-        hari_map[h_idx] += t["pnl"]
+        hari_map[h_idx] = round(hari_map[h_idx] + t["pnl"], 2)
 
         jam_str = f"{dt.hour:02d}:00"
-        jam_map[jam_str] = jam_map.get(jam_str, 0.0) + t["pnl"]
+        jam_map[jam_str] = round(jam_map.get(jam_str, 0.0) + t["pnl"], 2)
 
     pair_list = []
     for p, d in pair_map.items():
@@ -503,7 +457,6 @@ def hitung_statistik():
     hari_terbaik = max(harian_list, key=lambda x: x["pnl"]) if harian_list else {"tanggal": "-", "pnl": 0.0}
     hari_terburuk = min(harian_list, key=lambda x: x["pnl"]) if harian_list else {"tanggal": "-", "pnl": 0.0}
 
-    # Skor Trading (0-100)
     skor_wr = min(win_rate, 100)
     skor_pf = min(profit_factor * 35, 100)
     skor_dd = max(100 - (max_dd_pct * 5), 0)
@@ -517,12 +470,12 @@ def hitung_statistik():
         "brand": NAMA_BRAND,
         "gaya": GAYA_TRADING,
         "tanggal_hari_ini": datetime.now(WIB).strftime("%A, %d %b %Y").upper(),
-        "saldo": round(saldo, 2),
-        "total_kas": round(total_kas, 2),
-        "target": round(target, 2),
+        "saldo": saldo,
+        "total_kas": total_kas,
+        "target": target,
         "progres_target": min(progres_target, 100),
         "progres_target_raw": progres_target,
-        "net_pnl": round(net_pnl, 2),
+        "net_pnl": net_pnl,
         "win_rate": win_rate,
         "win_count": win_count,
         "loss_count": loss_count,
@@ -534,9 +487,9 @@ def hitung_statistik():
         "hari_trading": len(harian_list),
         "hari_terbaik": hari_terbaik,
         "hari_terburuk": hari_terburuk,
-        "avg_win": round(avg_win, 2),
-        "avg_loss": round(avg_loss, 2),
-        "max_dd": round(max_dd, 2),
+        "avg_win": avg_win,
+        "avg_loss": avg_loss,
+        "max_dd": max_dd,
         "max_dd_pct": max_dd_pct,
         "win_streak": cur_win,
         "max_win_streak": max_win,
