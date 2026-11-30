@@ -547,9 +547,10 @@ def run_bot():
             time.sleep(5)
 
 
+init_db()
+t = threading.Thread(target=run_bot, daemon=True)
+t.start()
+
 if __name__ == "__main__":
-    init_db()
-    t = threading.Thread(target=run_bot, daemon=True)
-    t.start()
-    print(f"🌐 Web Dashboard aktif di http://0.0.0.0:{PORT_WEB}")
+    print(f"🌐 Web Dashboard aktif di http://0.0.0:{PORT_WEB}")
     app.run(host="0.0.0.0", port=PORT_WEB, debug=False)
