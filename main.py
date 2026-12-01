@@ -632,8 +632,9 @@ def handle_steps(message):
             if state["tipe_kas"] == "WITHDRAW":
                 nom = -nom
             now_wib = datetime.now(WIB).strftime("%Y-%m-%d %H:%M:%S")
+            catatan_default = "Setoran Modal / Deposit" if state["tipe_kas"] == "DEPOSIT" else "Penarikan Dana / Withdraw"
             conn = get_db()
-            conn.execute("INSERT INTO kas (tipe, nominal, waktu) VALUES (?, ?, ?)", (state["tipe_kas"], nom, now_wib))
+            conn.execute("INSERT INTO kas (tipe, nominal, waktu, catatan) VALUES (?, ?, ?, ?)", (state["tipe_kas"], nom, now_wib, catatan_default))
             conn.commit()
             conn.close()
 
@@ -886,12 +887,71 @@ def hitung_statistik():
 
     progres_target = round((saldo / target * 100), 2) if target > 0 else 0
 
+    # Riwayat mutasi Deposit / Withdraw khusus
+    kas_history_list = []
+    for k in reversed(kas_list):
+        tipe_k = (k["tipe"] or "DEPOSIT").upper()
+        nom_k = float(k["nominal"] or 0.0)
+        cat_k = k["catatan"] if "catatan" in k.keys() and k["catatan"] else (
+            "Setoran Modal / Deposit" if nom_k >= 0 else "Penarikan Dana / Withdraw"
+        )
+        kas_history_list.append({
+            "id": k["id"],
+            "tipe": tipe_k,
+            "nominal": round(nom_k, 2),
+            "waktu": k["waktu"] or "-",
+            "catatan": cat_k,
+            "arah_saldo": "BERTAMBAH (DEPOSIT)" if nom_k >= 0 else "BERKURANG (WITHDRAW)"
+        })
+
+    # Riwayat lengkap perubahan saldo (Deposit, Withdraw, Profit/Loss Trade)
+    mutasi_events = []
+    for k in kas_list:
+        nom_k = float(k["nominal"] or 0.0)
+        is_dep = nom_k >= 0
+        mutasi_events.append({
+            "waktu": k["waktu"] or "0000-00-00 00:00:00",
+            "jenis": "DEPOSIT" if is_dep else "WITHDRAW",
+            "sumber": "Deposit Dana" if is_dep else "Withdraw / Penarikan Dana",
+            "perubahan": round(nom_k, 2),
+            "efek_saldo": "BERTAMBAH (Karena Deposit)" if is_dep else "BERKURANG (Karena Withdraw)"
+        })
+
+    for t in trades:
+        pnl_t = float(t["pnl"] or 0.0)
+        if pnl_t > 0:
+            efek = "BERTAMBAH (Karena Profit Trade)"
+        elif pnl_t < 0:
+            efek = "BERKURANG (Karena Loss Trade)"
+        else:
+            efek = "TETAP (Impas / BE)"
+        mutasi_events.append({
+            "waktu": t["waktu_close"] or t["waktu_open"] or "0000-00-00 00:00:00",
+            "jenis": f"TRADE ({t['pair']})",
+            "sumber": f"#{t['id']} {t['pair']} {t['arah']} ({t['broker'] or '-'})",
+            "perubahan": round(pnl_t, 2),
+            "efek_saldo": efek
+        })
+
+    mutasi_events.sort(key=lambda x: x["waktu"])
+    running_bal = 0.0
+    for ev in mutasi_events:
+        running_bal = round(running_bal + ev["perubahan"], 2)
+        ev["saldo_setelah"] = running_bal
+
+    mutasi_saldo_list = list(reversed(mutasi_events))
+
+    total_deposit = round(sum(float(k["nominal"] or 0.0) for k in kas_list if float(k["nominal"] or 0.0) > 0), 2)
+    total_withdraw = round(abs(sum(float(k["nominal"] or 0.0) for k in kas_list if float(k["nominal"] or 0.0) < 0)), 2)
+
     return {
         "brand": NAMA_BRAND,
         "gaya": GAYA_TRADING,
         "tanggal_hari_ini": datetime.now(WIB).strftime("%A, %d %b %Y - %H:%M WIB").upper(),
         "saldo": saldo,
         "total_kas": total_kas,
+        "total_deposit": total_deposit,
+        "total_withdraw": total_withdraw,
         "target": target,
         "progres_target": min(progres_target, 100),
         "progres_target_raw": progres_target,
@@ -929,7 +989,9 @@ def hitung_statistik():
         "jam_map": dict(sorted(jam_map.items())),
         "harian_list": harian_list,
         "monthly_trades_list": monthly_trades_list,
-        "yearly_summary_list": yearly_summary_list
+        "yearly_summary_list": yearly_summary_list,
+        "kas_history_list": kas_history_list,
+        "mutasi_saldo_list": mutasi_saldo_list
     }
 
 
