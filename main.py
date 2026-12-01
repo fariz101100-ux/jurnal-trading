@@ -17,6 +17,7 @@ GAYA_TRADING       = "SCALPING"
 TARGET_SALDO_AWAL  = 1000.00  # Target saldo awal ($1,000.00)
 PORT_WEB           = int(os.environ.get("PORT", 8080))
 RAILWAY_DOMAIN     = os.environ.get("RAILWAY_PUBLIC_DOMAIN", "")
+DEFAULT_WEB_URL    = "https://jurnal-trading-production.up.railway.app/"
 # ==============================================================================
 
 # Menggunakan zona waktu resmi Jakarta (WIB)
@@ -31,6 +32,15 @@ else:
 app = Flask(__name__)
 bot = telebot.TeleBot(TELEGRAM_BOT_TOKEN, threaded=False)
 user_states = {}
+
+# Daftar instrumen dikelompokkan sesuai kategori aslinya
+PAIR_BY_KATEGORI = {
+    "Forex": ["EURUSD", "USDJPY", "USDCHF", "GBPUSD", "AUDUSD", "USDCAD", "NZDUSD", "EURJPY", "GBPJPY"],
+    "Komoditas": ["XAUUSD", "XAGUSD", "USOIL", "UKOIL", "XPTUSD", "NATGAS"],
+    "Crypto": ["BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD", "BNBUSD", "ADAUSD"],
+    "Index": ["US100", "US30", "US500", "DE40", "UK100", "JP225"],
+    "Saham": ["AAPL", "TSLA", "NVDA", "MSFT", "AMZN", "META", "GOOGL"]
+}
 
 
 # ==============================================================================
@@ -110,13 +120,105 @@ def main_menu():
         types.KeyboardButton("✅ Update Hasil Trade"),
         types.KeyboardButton("💳 Deposit / Withdraw"),
         types.KeyboardButton("📊 Laporan Harian & Web"),
+        types.KeyboardButton("🌐 Buka Link Web"),
+        types.KeyboardButton("🗑️ Hapus Riwayat (3 Terakhir)"),
         types.KeyboardButton("🎯 Ubah Target Saldo")
     )
     return markup
 
 
+def nav_keyboard(buttons_list, row_width=3, include_back=True):
+    markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=row_width)
+    if buttons_list:
+        markup.add(*buttons_list)
+    nav_row = []
+    if include_back:
+        nav_row.append(types.KeyboardButton("⬅️ Kembali"))
+    nav_row.append(types.KeyboardButton("❌ Batal"))
+    markup.row(*nav_row)
+    return markup
+
+
 def is_authorized(message):
     return str(message.chat.id) == str(TELEGRAM_CHAT_ID)
+
+
+def prompt_step(chat_id, state):
+    step = state.get("step")
+
+    if step == "pilih_kategori":
+        markup = nav_keyboard(["Forex", "Komoditas", "Crypto", "Index", "Saham"], row_width=3, include_back=True)
+        bot.send_message(
+            chat_id,
+            f"📌 Arah: *{state['arah']}*
+Pilih kategori instrumen:",
+            parse_mode="Markdown",
+            reply_markup=markup
+        )
+
+    elif step == "pilih_broker":
+        markup = nav_keyboard(["MT5 Finex", "MT5 Exness", "MT5 HFM", "Broker Lain"], row_width=2, include_back=True)
+        bot.send_message(
+            chat_id,
+            f"📂 Kategori: *{state['kategori']}*
+🏦 Pilih Akun / Broker:",
+            parse_mode="Markdown",
+            reply_markup=markup
+        )
+
+    elif step == "input_pair":
+        kategori = state.get("kategori", "Forex")
+        daftar_pair = PAIR_BY_KATEGORI.get(kategori, PAIR_BY_KATEGORI["Forex"])
+        markup = nav_keyboard(daftar_pair, row_width=3, include_back=True)
+        contoh = daftar_pair[0] if daftar_pair else "EURUSD"
+        bot.send_message(
+            chat_id,
+            f"💱 Pilih atau ketik *Pair / Simbol {kategori}* (misal: `{contoh}`):",
+            parse_mode="Markdown",
+            reply_markup=markup
+        )
+
+    elif step == "input_lot":
+        markup = nav_keyboard(["0.01", "0.02", "0.03", "0.05", "0.10", "0.20", "0.50", "1.00"], row_width=4, include_back=True)
+        bot.send_message(
+            chat_id,
+            f"📏 Pair: *{state['pair']}*
+Pilih atau ketik ukuran **Lot**:",
+            parse_mode="Markdown",
+            reply_markup=markup
+        )
+
+    elif step == "input_entry":
+        markup = nav_keyboard([], include_back=True)
+        bot.send_message(
+            chat_id,
+            f"🎯 Lot: *{state['lot']}*
+Ketik **Harga Entry** (contoh: `1.08540` atau `3635.49`):",
+            parse_mode="Markdown",
+            reply_markup=markup
+        )
+
+    elif step == "pilih_kas":
+        markup = nav_keyboard(["📥 Deposit", "📤 Withdraw"], row_width=2, include_back=True)
+        bot.send_message(chat_id, "Pilih jenis transaksi dana ($):", reply_markup=markup)
+
+    elif step == "input_nominal_kas":
+        markup = nav_keyboard([], include_back=True)
+        bot.send_message(
+            chat_id,
+            f"Masukkan nominal **{state['tipe_kas']}** dalam Dolar ($) (contoh: `100` atau `250.50`):",
+            parse_mode="Markdown",
+            reply_markup=markup
+        )
+
+    elif step == "input_target":
+        markup = nav_keyboard([], include_back=True)
+        bot.send_message(
+            chat_id,
+            "🎯 Masukkan nominal **Target Saldo** baru dalam Dolar (contoh: `1000` atau `2500.50`):",
+            parse_mode="Markdown",
+            reply_markup=markup
+        )
 
 
 @bot.message_handler(commands=['start', 'menu'])
@@ -127,10 +229,15 @@ def cmd_start(message):
     user_states.pop(message.chat.id, None)
     now_str = datetime.now(WIB).strftime("%d-%m-%Y %H:%M WIB")
     pesan = (
-        f"👋 Selamat datang di *{NAMA_BRAND}*!\n"
-        f"🕒 Waktu Jakarta: `{now_str}`\n"
-        f"⚡ Mode: `Webhook (Hemat Kuota)`\n"
-        f"ID Akun Anda: `{message.chat.id}`\n\n"
+        f"👋 Selamat datang di *{NAMA_BRAND}*!
+"
+        f"🕒 Waktu Jakarta: `{now_str}`
+"
+        f"⚡ Mode: `Webhook (Hemat Kuota)`
+"
+        f"ID Akun Anda: `{message.chat.id}`
+
+"
         "Silakan pilih menu di bawah untuk mencatat transaksi atau melihat laporan:"
     )
     bot.send_message(message.chat.id, pesan, parse_mode="Markdown", reply_markup=main_menu())
@@ -141,11 +248,9 @@ def start_trade(message):
     if not is_authorized(message):
         return
     arah = "Long" if "Long" in message.text else "Short"
-    user_states[message.chat.id] = {"step": "pilih_kategori", "arah": arah}
-
-    markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=3)
-    markup.add("Forex", "Crypto", "Index", "Saham", "Komoditas", "❌ Batal")
-    bot.send_message(message.chat.id, f"📌 Arah: *{arah}*\nPilih kategori instrumen:", parse_mode="Markdown", reply_markup=markup)
+    state = {"step": "pilih_kategori", "arah": arah}
+    user_states[message.chat.id] = state
+    prompt_step(message.chat.id, state)
 
 
 @bot.message_handler(func=lambda m: m.text == "✅ Update Hasil Trade")
@@ -157,7 +262,12 @@ def list_open_trades(message):
     conn.close()
 
     if not opens:
-        bot.send_message(message.chat.id, "ℹ️ Tidak ada posisi *OPEN* saat ini. Silakan catat trade baru terlebih dahulu.", parse_mode="Markdown", reply_markup=main_menu())
+        bot.send_message(
+            message.chat.id,
+            "ℹ️ Tidak ada posisi *OPEN* saat ini. Silakan catat trade baru terlebih dahulu.",
+            parse_mode="Markdown",
+            reply_markup=main_menu()
+        )
         return
 
     markup = types.InlineKeyboardMarkup(row_width=1)
@@ -169,34 +279,156 @@ def list_open_trades(message):
 
 @bot.callback_query_handler(func=lambda call: call.data.startswith("close_"))
 def callback_select_trade(call):
+    if str(call.message.chat.id) != str(TELEGRAM_CHAT_ID):
+        return
     trade_id = int(call.data.split("_")[1])
-    user_states[call.message.chat.id] = {"step": "input_pnl", "trade_id": trade_id}
+    conn = get_db()
+    trade = conn.execute("SELECT * FROM trades WHERE id = ?", (trade_id,)).fetchone()
+    conn.close()
+
+    if not trade:
+        bot.answer_callback_query(call.id, "Data trade tidak ditemukan.")
+        return
+
+    user_states[call.message.chat.id] = {
+        "step": "input_pnl",
+        "trade_id": trade_id,
+        "broker": trade["broker"],
+        "lot": trade["lot"],
+        "pair": trade["pair"]
+    }
     bot.answer_callback_query(call.id)
+
+    info_komisi = ""
+    if trade["broker"] == "MT5 Finex":
+        estimasi_komisi = round(float(trade["lot"]) * 1.0, 2)
+        info_komisi = (
+            f"
+ℹ️ *Info Akun MT5 Finex ({trade['lot']} lot):*
+"
+            f"• Jika ketik angka biasa (misal `2.30`), sistem mencatat sesuai input.
+"
+            f"• Jika ingin otomatis dipotong komisi Finex (`-${estimasi_komisi:.2f}` untuk {trade['lot']} lot), "
+            f"tambahkan huruf `k` di belakang angka (contoh: `2.32k` → otomatis tercatat `+{2.32 - estimasi_komisi:.2f}`).
+"
+        )
+
     pesan = (
-        f"💰 Masukkan hasil **Profit / Loss (dalam Dolar $)** untuk Trade #{trade_id}:\n\n"
-        "• Jika Profit ketik angka positif, contoh: `25.50`\n"
-        "• Jika Loss ketik tanda minus, contoh: `-12.00`\n"
-        "• Jika Impas (BE) ketik: `0`"
+        f"💰 Masukkan hasil **Profit / Loss (dalam Dolar $)** untuk Trade #{trade_id} (*{trade['pair']}*):
+
+"
+        "• Profit bersih ketik angka positif, contoh: `2.30` atau `25.50`
+"
+        "• Loss ketik tanda minus, contoh: `-0.80` atau `-12.00`
+"
+        "• Impas (BE) ketik: `0`
+"
+        f"{info_komisi}"
     )
-    bot.send_message(call.message.chat.id, pesan, parse_mode="Markdown", reply_markup=types.ReplyKeyboardRemove())
+    bot.send_message(
+        call.message.chat.id,
+        pesan,
+        parse_mode="Markdown",
+        reply_markup=nav_keyboard([], include_back=True)
+    )
+
+
+@bot.message_handler(func=lambda m: m.text == "🗑️ Hapus Riwayat (3 Terakhir)")
+def list_recent_trades_to_delete(message):
+    if not is_authorized(message):
+        return
+    conn = get_db()
+    recents = conn.execute("SELECT * FROM trades ORDER BY id DESC LIMIT 3").fetchall()
+    conn.close()
+
+    if not recents:
+        bot.send_message(message.chat.id, "ℹ️ Belum ada riwayat transaksi yang tersimpan.", reply_markup=main_menu())
+        return
+
+    markup = types.InlineKeyboardMarkup(row_width=1)
+    for t in recents:
+        if t["status"] == "OPEN":
+            status_txt = "OPEN"
+        else:
+            status_txt = f"{t['hasil']} ({format_usd(t['pnl'])})"
+        label = f"🗑️ #{t['id']} | {t['pair']} {t['arah']} {t['lot']} lot | {status_txt}"
+        markup.add(types.InlineKeyboardButton(label, callback_data=f"del_{t['id']}"))
+    markup.add(types.InlineKeyboardButton("❌ Batal Hapus", callback_data="del_cancel"))
+
+    bot.send_message(
+        message.chat.id,
+        "🗑️ *Pilih 1 dari 3 transaksi terakhir yang salah input untuk dihapus:*",
+        parse_mode="Markdown",
+        reply_markup=markup
+    )
+
+
+@bot.callback_query_handler(func=lambda call: call.data.startswith("del_"))
+def callback_delete_trade(call):
+    if str(call.message.chat.id) != str(TELEGRAM_CHAT_ID):
+        return
+    bot.answer_callback_query(call.id)
+
+    if call.data == "del_cancel":
+        bot.edit_message_text("❌ Penghapusan riwayat dibatalkan.", call.message.chat.id, call.message.message_id)
+        return
+
+    trade_id = int(call.data.split("_")[1])
+    conn = get_db()
+    trade = conn.execute("SELECT * FROM trades WHERE id = ?", (trade_id,)).fetchone()
+    if not trade:
+        conn.close()
+        bot.edit_message_text("⚠️ Transaksi sudah terhapus atau tidak ditemukan.", call.message.chat.id, call.message.message_id)
+        return
+
+    conn.execute("DELETE FROM trades WHERE id = ?", (trade_id,))
+    conn.commit()
+    conn.close()
+
+    stats = hitung_statistik()
+    bot.edit_message_text(
+        f"✅ Transaksi *#{trade_id} ({trade['pair']} {trade['arah']} {trade['lot']} lot)* berhasil dihapus!
+"
+        f"💵 Saldo Terbaru: *{format_usd(stats['saldo'])}*",
+        call.message.chat.id,
+        call.message.message_id,
+        parse_mode="Markdown"
+    )
+
+
+@bot.message_handler(func=lambda m: m.text == "🌐 Buka Link Web")
+def send_web_link(message):
+    if not is_authorized(message):
+        return
+    web_url = f"https://{RAILWAY_DOMAIN}/" if RAILWAY_DOMAIN else DEFAULT_WEB_URL
+    markup = types.InlineKeyboardMarkup()
+    markup.add(types.InlineKeyboardButton("🚀 Buka Dashboard Jurnal Trading", url=web_url))
+    pesan = (
+        f"🌐 *DASHBOARD WEB {NAMA_BRAND}*
+"
+        f"Klik tombol di bawah atau tautan berikut untuk membuka jurnal Anda:
+"
+        f"{web_url}"
+    )
+    bot.send_message(message.chat.id, pesan, parse_mode="Markdown", reply_markup=markup)
 
 
 @bot.message_handler(func=lambda m: m.text == "💳 Deposit / Withdraw")
 def start_kas(message):
     if not is_authorized(message):
         return
-    user_states[message.chat.id] = {"step": "pilih_kas"}
-    markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
-    markup.add("📥 Deposit", "📤 Withdraw", "❌ Batal")
-    bot.send_message(message.chat.id, "Pilih jenis transaksi dana ($):", reply_markup=markup)
+    state = {"step": "pilih_kas"}
+    user_states[message.chat.id] = state
+    prompt_step(message.chat.id, state)
 
 
 @bot.message_handler(func=lambda m: m.text == "🎯 Ubah Target Saldo")
 def start_target(message):
     if not is_authorized(message):
         return
-    user_states[message.chat.id] = {"step": "input_target"}
-    bot.send_message(message.chat.id, "🎯 Masukkan nominal **Target Saldo** baru dalam Dolar (contoh: `1000` atau `2500.50`):", parse_mode="Markdown")
+    state = {"step": "input_target"}
+    user_states[message.chat.id] = state
+    prompt_step(message.chat.id, state)
 
 
 @bot.message_handler(func=lambda m: m.text == "📊 Laporan Harian & Web")
@@ -204,17 +436,26 @@ def send_summary(message):
     if not is_authorized(message):
         return
     stats = hitung_statistik()
-    web_url = f"https://{RAILWAY_DOMAIN}" if RAILWAY_DOMAIN else "Dashboard Web Railway"
+    web_url = f"https://{RAILWAY_DOMAIN}/" if RAILWAY_DOMAIN else DEFAULT_WEB_URL
     teks = (
-        f"📊 *RINGKASAN {NAMA_BRAND}*\n"
-        f"━━━━━━━━━━━━━━━━━━━━\n"
-        f"💵 *Saldo Saat Ini:* {format_usd(stats['saldo'])}\n"
-        f"🎯 *Target Saldo:* {format_usd(stats['target'])} ({stats['progres_target']}%)\n"
-        f"📈 *Profit Bersih:* {format_usd(stats['net_pnl'])}\n"
-        f"🏆 *Win Rate:* {stats['win_rate']}% ({stats['win_count']}W / {stats['loss_count']}L / {stats['be_count']}BE)\n"
-        f"⚖️ *Profit Factor:* {stats['profit_factor']}\n"
-        f"🔥 *Streak Disiplin:* {stats['win_streak']}x Menang Beruntun\n"
-        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"📊 *RINGKASAN {NAMA_BRAND}*
+"
+        f"━━━━━━━━━━━━━━━━━━━━
+"
+        f"💵 *Saldo Saat Ini:* {format_usd(stats['saldo'])}
+"
+        f"🎯 *Target Saldo:* {format_usd(stats['target'])} ({stats['progres_target']}%)
+"
+        f"📈 *Profit Bersih:* {format_usd(stats['net_pnl'])}
+"
+        f"🏆 *Win Rate:* {stats['win_rate']}% ({stats['win_count']}W / {stats['loss_count']}L / {stats['be_count']}BE)
+"
+        f"⚖️ *Profit Factor:* {stats['profit_factor']}
+"
+        f"🔥 *Streak Disiplin:* {stats['win_streak']}x Menang Beruntun
+"
+        f"━━━━━━━━━━━━━━━━━━━━
+"
         f"🌐 *Web:* {web_url}"
     )
     bot.send_message(message.chat.id, teks, parse_mode="Markdown", reply_markup=main_menu())
@@ -229,7 +470,7 @@ def handle_steps(message):
 
     if text == "❌ Batal":
         user_states.pop(chat_id, None)
-        bot.send_message(chat_id, "Dibatalkan.", reply_markup=main_menu())
+        bot.send_message(chat_id, "❌ Proses dibatalkan. Kembali ke menu utama.", reply_markup=main_menu())
         return
 
     state = user_states.get(chat_id)
@@ -239,34 +480,57 @@ def handle_steps(message):
 
     step = state.get("step")
 
+    # Logika tombol Kembali untuk mundur 1 langkah
+    if text == "⬅️ Kembali":
+        prev_map = {
+            "pilih_kategori": None,
+            "pilih_broker": "pilih_kategori",
+            "input_pair": "pilih_broker",
+            "input_lot": "input_pair",
+            "input_entry": "input_lot",
+            "input_pnl": None,
+            "pilih_kas": None,
+            "input_nominal_kas": "pilih_kas",
+            "input_target": None
+        }
+        prev_step = prev_map.get(step)
+        if not prev_step:
+            user_states.pop(chat_id, None)
+            bot.send_message(chat_id, "↩️ Kembali ke menu utama.", reply_markup=main_menu())
+        else:
+            state["step"] = prev_step
+            prompt_step(chat_id, state)
+        return
+
     if step == "pilih_kategori":
+        valid_kategori = list(PAIR_BY_KATEGORI.keys())
+        if text not in valid_kategori:
+            bot.send_message(chat_id, "⚠️ Silakan pilih kategori yang tersedia di tombol.")
+            return
         state["kategori"] = text
         state["step"] = "pilih_broker"
-        markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
-        markup.add("MT5 Finex", "MT5 Exness", "MT5 HFM", "Broker Lain", "❌ Batal")
-        bot.send_message(chat_id, "🏦 Pilih Akun / Broker:", reply_markup=markup)
+        prompt_step(chat_id, state)
 
     elif step == "pilih_broker":
         state["broker"] = text
         state["step"] = "input_pair"
-        markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=3)
-        markup.add("EURUSD", "XAUUSD", "GBPUSD", "US100", "BTCUSD", "USDJPY", "❌ Batal")
-        bot.send_message(chat_id, "💱 Pilih atau ketik *Pair / Simbol* (misal: `EURUSD`, `XAUUSD`):", parse_mode="Markdown", reply_markup=markup)
+        prompt_step(chat_id, state)
 
     elif step == "input_pair":
         state["pair"] = text.upper()
         state["step"] = "input_lot"
-        markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=4)
-        markup.add("0.01", "0.02", "0.05", "0.10", "0.50", "1.00", "❌ Batal")
-        bot.send_message(chat_id, "📏 Pilih atau ketik ukuran **Lot**:", parse_mode="Markdown", reply_markup=markup)
+        prompt_step(chat_id, state)
 
     elif step == "input_lot":
         try:
-            state["lot"] = float(text.replace(",", "."))
+            lot_val = float(text.replace(",", "."))
+            if lot_val <= 0:
+                raise ValueError
+            state["lot"] = lot_val
             state["step"] = "input_entry"
-            bot.send_message(chat_id, "🎯 Ketik **Harga Entry** (contoh: `1.08540` atau `2650.50`):", parse_mode="Markdown", reply_markup=types.ReplyKeyboardRemove())
+            prompt_step(chat_id, state)
         except ValueError:
-            bot.send_message(chat_id, "⚠️ Format lot salah. Masukkan angka seperti `0.01`:")
+            bot.send_message(chat_id, "⚠️ Format lot salah. Masukkan angka lebih dari 0 seperti `0.01`:")
 
     elif step == "input_entry":
         now_wib = datetime.now(WIB)
@@ -282,19 +546,42 @@ def handle_steps(message):
 
         user_states.pop(chat_id, None)
         pesan = (
-            f"✅ *POSISI TERCATAT (OPEN)*\n"
-            f"• Instrumen: *{state['pair']}* ({state['kategori']})\n"
-            f"• Akun: {state['broker']}\n"
-            f"• Arah: *{state['arah']}* | Lot: *{state['lot']}*\n"
-            f"• Entry: `{text}` | Sesi: *{sesi}*\n"
-            f"• Waktu: `{waktu_str} WIB`\n\n"
+            f"✅ *POSISI TERCATAT (OPEN)*
+"
+            f"• Instrumen: *{state['pair']}* ({state['kategori']})
+"
+            f"• Akun: {state['broker']}
+"
+            f"• Arah: *{state['arah']}* | Lot: *{state['lot']}*
+"
+            f"• Entry: `{text}` | Sesi: *{sesi}*
+"
+            f"• Waktu: `{waktu_str} WIB`
+
+"
             "Klik *✅ Update Hasil Trade* jika posisi sudah ditutup."
         )
         bot.send_message(chat_id, pesan, parse_mode="Markdown", reply_markup=main_menu())
 
     elif step == "input_pnl":
         try:
-            pnl = float(text.replace("$", "").replace(",", "."))
+            raw_text = text.lower().replace("$", "").replace(",", ".").strip()
+            potong_komisi = False
+            if raw_text.endswith("k"):
+                potong_komisi = True
+                raw_text = raw_text[:-1].strip()
+
+            pnl = float(raw_text)
+            komisi_val = 0.0
+            catatan_komisi = ""
+
+            if potong_komisi:
+                lot_trade = float(state.get("lot", 0))
+                komisi_val = round(lot_trade * 1.0, 2)  # $1.00 per 1.00 lot ($0.01 per 0.01 lot)
+                pnl = round(pnl - komisi_val, 2)
+                catatan_komisi = f"
+• Potongan Komisi Finex: `-{format_usd(komisi_val)}`"
+
             hasil = "WIN" if pnl > 0 else ("LOSS" if pnl < 0 else "BE")
             now_wib = datetime.now(WIB).strftime("%Y-%m-%d %H:%M:%S")
 
@@ -309,15 +596,20 @@ def handle_steps(message):
             stats = hitung_statistik()
             ikon = "🟢 PROFIT" if pnl > 0 else ("🔴 LOSS" if pnl < 0 else "⚪ IMPAS (BE)")
             pesan = (
-                f"🏁 *TRADE #{state['trade_id']} SELESAI*\n"
-                f"• Hasil: *{ikon}* ({format_usd(pnl)})\n"
-                f"• Saldo Terbaru: *{format_usd(stats['saldo'])}*\n"
-                f"• Progres Target: *{stats['progres_target']}%*\n\n"
+                f"🏁 *TRADE #{state['trade_id']} SELESAI*
+"
+                f"• Hasil Bersih: *{ikon}* ({format_usd(pnl)}){catatan_komisi}
+"
+                f"• Saldo Terbaru: *{format_usd(stats['saldo'])}*
+"
+                f"• Progres Target: *{stats['progres_target']}%*
+
+"
                 "Grafik Web Dashboard telah diperbarui otomatis!"
             )
             bot.send_message(chat_id, pesan, parse_mode="Markdown", reply_markup=main_menu())
         except ValueError:
-            bot.send_message(chat_id, "⚠️ Masukkan angka Dolar yang valid (contoh: `25.50` atau `-10.00`):")
+            bot.send_message(chat_id, "⚠️ Masukkan angka Dolar yang valid (contoh: `2.30`, `2.32k`, atau `-0.80`):")
 
     elif step == "pilih_kas":
         if text not in ["📥 Deposit", "📤 Withdraw"]:
@@ -325,7 +617,7 @@ def handle_steps(message):
             return
         state["tipe_kas"] = "DEPOSIT" if "Deposit" in text else "WITHDRAW"
         state["step"] = "input_nominal_kas"
-        bot.send_message(chat_id, f"Masukkan nominal **{state['tipe_kas']}** dalam Dolar ($) (contoh: `100` atau `250.50`):", parse_mode="Markdown", reply_markup=types.ReplyKeyboardRemove())
+        prompt_step(chat_id, state)
 
     elif step == "input_nominal_kas":
         try:
@@ -341,8 +633,10 @@ def handle_steps(message):
             user_states.pop(chat_id, None)
             stats = hitung_statistik()
             pesan = (
-                f"✅ *{state['tipe_kas']} BERHASIL DICATAT*\n"
-                f"• Nominal: *{format_usd(nom)}*\n"
+                f"✅ *{state['tipe_kas']} BERHASIL DICATAT*
+"
+                f"• Nominal: *{format_usd(nom)}*
+"
                 f"• Saldo Terkini: *{format_usd(stats['saldo'])}*"
             )
             bot.send_message(chat_id, pesan, parse_mode="Markdown", reply_markup=main_menu())
@@ -472,6 +766,22 @@ def hitung_statistik():
     hari_terbaik = max(harian_list, key=lambda x: x["pnl"]) if harian_list else {"tanggal": "-", "pnl": 0.0}
     hari_terburuk = min(harian_list, key=lambda x: x["pnl"]) if harian_list else {"tanggal": "-", "pnl": 0.0}
 
+    # Daftar riwayat per transaksi (terbaru di atas)
+    trades_list = []
+    for t in reversed(trades):
+        trades_list.append({
+            "id": t["id"],
+            "waktu_close": t["waktu_close"],
+            "pair": t["pair"],
+            "kategori": t["kategori"] or "-",
+            "broker": t["broker"] or "-",
+            "arah": t["arah"],
+            "lot": t["lot"],
+            "entry_price": t["entry_price"],
+            "hasil": t["hasil"],
+            "pnl": round(t["pnl"], 2)
+        })
+
     skor_wr = min(win_rate, 100)
     skor_pf = min(profit_factor * 35, 100)
     skor_dd = max(100 - (max_dd_pct * 5), 0)
@@ -522,7 +832,8 @@ def hitung_statistik():
         "sesi_map": sesi_map,
         "hari_map": hari_map,
         "jam_map": dict(sorted(jam_map.items())),
-        "harian_list": harian_list
+        "harian_list": harian_list,
+        "trades_list": trades_list
     }
 
 
