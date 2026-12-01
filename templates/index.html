@@ -1,228 +1,965 @@
 <!DOCTYPE html>
-<html lang="id" class="dark">
+<html lang="id">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Dashboard Transaksi (Entry • DP • WD)</title>
+  <title>{{ stats.brand }} - Jurnal Trading & Pelacak Performa (USD)</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['Plus Jakarta Sans', 'sans-serif'],
-            mono: ['JetBrains Mono', 'monospace'],
-          },
-        },
-      },
-    };
-  </script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <style>
+    body { background-color: #F7F6F0; color: #1E2022; font-family: 'Inter', sans-serif; }
+    .card { background-color: #FFFFFF; border: 1px solid #E6E3D8; border-radius: 14px; }
+    .card-warm { background-color: #F2EFE6; border: 1px solid #E4E0D3; border-radius: 14px; }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    .text-profit { color: #1B6B50; }
+    .bg-profit { background-color: #1B6B50; }
+    .text-loss { color: #B83B2B; }
+    .bg-loss { background-color: #B83B2B; }
+    .tab-active { background-color: #C68B2C; color: #FFFFFF; }
+    .month-chip-active { background-color: #1E2022; color: #FFFFFF; border-color: #1E2022; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
 </head>
-<body class="bg-[#F8FAFC] text-slate-900 dark:bg-[#0F172A] dark:text-slate-100 min-h-screen transition-colors duration-200">
-  <div class="max-w-6xl mx-auto px-4 py-6 space-y-6">
-    <!-- Header -->
-    <header class="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-5">
+<body class="p-4 md:p-8 max-w-6xl mx-auto">
+
+  <!-- HEADER -->
+  <header class="flex flex-wrap justify-between items-center pb-5 mb-6 border-b border-[#E5E2D7]">
+    <div>
+      <h1 class="text-2xl font-extrabold tracking-tight">{{ stats.brand }}</h1>
+      <p class="text-xs uppercase tracking-widest text-gray-500 mt-0.5">Jurnal Trading & Pelacak Performa (USD)</p>
+    </div>
+    <div class="flex items-center gap-3 mt-2 sm:mt-0">
+      <span class="px-3 py-1 text-xs font-semibold rounded-full bg-[#F2EFE6] border border-[#E2DEC9] text-[#A46B1E]">
+        ● {{ stats.gaya }}
+      </span>
+      <span class="text-xs font-medium text-gray-500 mono">{{ stats.tanggal_hari_ini }}</span>
+    </div>
+  </header>
+
+  <!-- NAVIGATION TABS -->
+  <div class="flex gap-2 mb-6 overflow-x-auto pb-1">
+    <button onclick="switchTab('tab1')" id="btn-tab1" class="tab-btn tab-active px-4 py-2 rounded-lg text-xs font-semibold transition">
+      Ringkasan Utama & Skor
+    </button>
+    <button onclick="switchTab('tab2')" id="btn-tab2" class="tab-btn bg-white border border-[#E5E2D7] px-4 py-2 rounded-lg text-xs font-semibold text-gray-600 transition">
+      Analitik Sesi, Jam & Pair
+    </button>
+    <button onclick="switchTab('tab3')" id="btn-tab3" class="tab-btn bg-white border border-[#E5E2D7] px-4 py-2 rounded-lg text-xs font-semibold text-gray-600 transition">
+      Kalender & Riwayat Periode
+    </button>
+    <button onclick="switchTab('tab4')" id="btn-tab4" class="tab-btn bg-white border border-[#E5E2D7] px-4 py-2 rounded-lg text-xs font-semibold text-gray-600 transition">
+      Rekap Bulanan & Tahunan
+    </button>
+    <button onclick="switchTab('tab5')" id="btn-tab5" class="tab-btn bg-white border border-[#E5E2D7] px-4 py-2 rounded-lg text-xs font-semibold text-gray-600 transition">
+      Riwayat Deposit & Withdraw
+    </button>
+  </div>
+
+  <!-- TAB 1 -->
+  <div id="tab1" class="tab-content space-y-5">
+    <div class="card-warm p-4 flex items-center gap-3">
+      <span class="text-2xl">🐂</span>
       <div>
-        <h1 class="text-xl font-bold tracking-tight">Monitor Transaksi & Catatan Manual</h1>
-        <p class="text-sm text-slate-500 dark:text-slate-400">Sinkronisasi real-time dengan Bot Telegram • Entry, DP & WD</p>
+        <p class="font-bold text-sm">Bulli lagi semangat!</p>
+        <p class="text-xs text-gray-500">{{ stats.win_streak }} trade disiplin berturut-turut · Rekor kamu: {{ stats.max_win_streak }}</p>
       </div>
-      <div class="flex items-center gap-2">
-        <a href="/api/transactions/export" class="px-3.5 py-2 rounded-xl text-sm font-medium border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
-          Export CSV
-        </a>
-        <button id="themeToggle" class="px-3.5 py-2 rounded-xl text-sm font-medium bg-indigo-600 hover:bg-indigo-500 text-white transition">
-          Toggle Tema
+    </div>
+
+    <div class="card p-5">
+      <div class="flex justify-between items-center mb-2">
+        <span class="text-xs font-bold uppercase tracking-wider text-gray-500">Progres ke Target</span>
+        <span class="mono font-bold text-sm text-[#1B6B50]">{{ stats.progres_target_raw }}% <span class="text-gray-400 font-normal">/ 100.0%</span></span>
+      </div>
+      <div class="w-full bg-[#ECE9DF] h-2.5 rounded-full overflow-hidden">
+        <div class="bg-[#C68B2C] h-full rounded-full transition-all duration-500" style="width: {{ stats.progres_target }}%"></div>
+      </div>
+      <div class="flex justify-between text-xs text-gray-500 mt-2 mono">
+        <span>Saldo: ${{ "{:,.2f}".format(stats.saldo) }}</span>
+        <span>Target: ${{ "{:,.2f}".format(stats.target) }}</span>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+      <div class="card p-5">
+        <p class="text-xs uppercase tracking-wider text-gray-400 font-semibold">Saldo Akun</p>
+        <h2 class="text-3xl font-extrabold mono mt-1">${{ "{:,.2f}".format(stats.saldo) }}</h2>
+        <p class="text-xs text-gray-500 mt-1">Modal/Kas Bersih: ${{ "{:,.2f}".format(stats.total_kas) }}</p>
+        <div class="h-36 mt-4">
+          <canvas id="dailyBarMini"></canvas>
+        </div>
+      </div>
+
+      <div class="card p-5">
+        <div class="flex justify-between items-start">
+          <div>
+            <p class="text-xs uppercase tracking-wider text-gray-400 font-semibold">Kurva Ekuitas (Net PnL)</p>
+            <h2 class="text-3xl font-extrabold mono mt-1 {{ 'text-profit' if stats.net_pnl >= 0 else 'text-loss' }}">
+              {{ '+' if stats.net_pnl > 0 else ('-' if stats.net_pnl < 0 else '') }}${{ "{:,.2f}".format(stats.net_pnl|abs) }}
+            </h2>
+          </div>
+        </div>
+        <div class="h-36 mt-4">
+          <canvas id="equityChart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <div class="card p-5">
+        <p class="text-xs uppercase tracking-wider text-gray-400 font-semibold">Win Rate</p>
+        <h3 class="text-3xl font-extrabold mono mt-1">{{ stats.win_rate }}%</h3>
+        <p class="text-xs text-gray-400 mt-1 mono">{{ stats.win_count }}W / {{ stats.loss_count }}L / {{ stats.be_count }}BE</p>
+      </div>
+      <div class="card p-5">
+        <p class="text-xs uppercase tracking-wider text-gray-400 font-semibold">Profit Factor</p>
+        <h3 class="text-3xl font-extrabold mono mt-1">{{ stats.profit_factor }}</h3>
+        <p class="text-xs text-gray-400 mt-1">Total profit ÷ total loss</p>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-2 md:grid-cols-3 gap-4">
+      <div class="card p-4">
+        <p class="text-[11px] uppercase text-gray-400 font-semibold">Ekspektasi</p>
+        <p class="text-lg font-bold mono mt-1">{{ '-' if stats.expectancy < 0 else '' }}${{ "{:,.2f}".format(stats.expectancy|abs) }}</p>
+      </div>
+      <div class="card p-4">
+        <p class="text-[11px] uppercase text-gray-400 font-semibold">Rasio W/L</p>
+        <p class="text-lg font-bold mono mt-1">{{ stats.wl_ratio }}</p>
+      </div>
+      <div class="card p-4">
+        <p class="text-[11px] uppercase text-gray-400 font-semibold">Total Trade</p>
+        <p class="text-lg font-bold mono mt-1">{{ stats.total_trades }}</p>
+      </div>
+      <div class="card p-4">
+        <p class="text-[11px] uppercase text-gray-400 font-semibold">Hari Terbaik</p>
+        <p class="text-lg font-bold mono text-profit mt-1">+${{ "{:,.2f}".format(stats.hari_terbaik.pnl) }}</p>
+        <p class="text-[11px] text-gray-400">{{ stats.hari_terbaik.tanggal }}</p>
+      </div>
+      <div class="card p-4">
+        <p class="text-[11px] uppercase text-gray-400 font-semibold">Hari Terburuk</p>
+        <p class="text-lg font-bold mono text-loss mt-1">{{ '-' if stats.hari_terburuk.pnl < 0 else '' }}${{ "{:,.2f}".format(stats.hari_terburuk.pnl|abs) }}</p>
+        <p class="text-[11px] text-gray-400">{{ stats.hari_terburuk.tanggal }}</p>
+      </div>
+      <div class="card p-4">
+        <p class="text-[11px] uppercase text-gray-400 font-semibold">Hari Trading</p>
+        <p class="text-lg font-bold mono mt-1">{{ stats.hari_trading }} Hari</p>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <div class="card p-5 flex flex-col justify-between">
+        <div>
+          <h4 class="font-bold text-sm mb-4">Arah Trading</h4>
+          <div class="flex items-center gap-6">
+            <div class="w-32 h-32">
+              <canvas id="directionChart"></canvas>
+            </div>
+            <div class="space-y-3 flex-1 text-xs">
+              <div class="flex justify-between">
+                <span><b class="text-profit">● Long:</b> {{ stats.long_count }} trade ({{ stats.long_wr }}% win)</span>
+                <span class="font-bold mono">{{ stats.long_pct }}%</span>
+              </div>
+              <div class="flex justify-between">
+                <span><b class="text-loss">● Short:</b> {{ stats.short_count }} trade ({{ stats.short_wr }}% win)</span>
+                <span class="font-bold mono">{{ stats.short_pct }}%</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-6 pt-4 border-t border-gray-100">
+          <p class="text-[11px] uppercase text-gray-400 font-semibold">Rata-rata Untung vs Rata-rata Rugi</p>
+          <div class="flex justify-between text-xs mono font-bold mt-2">
+            <span class="text-profit">+${{ "{:,.2f}".format(stats.avg_win) }}</span>
+            <span class="text-loss">-${{ "{:,.2f}".format(stats.avg_loss) }}</span>
+          </div>
+          <div class="w-full h-2.5 bg-loss rounded-full overflow-hidden flex mt-1.5">
+            {% set total_avg = stats.avg_win + stats.avg_loss %}
+            {% set win_bar = (stats.avg_win / total_avg * 100) if total_avg > 0 else 50 %}
+            <div class="bg-profit h-full" style="width: {{ win_bar }}%"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card p-5">
+        <h4 class="font-bold text-sm">Skor Trading</h4>
+        <p class="text-xs text-gray-400 mb-2">Gabungan win rate, profit factor, drawdown, dan konsistensi</p>
+        <div class="h-52">
+          <canvas id="radarChart"></canvas>
+        </div>
+        <div class="mt-3 pt-3 border-t border-gray-100 flex items-center justify-between">
+          <span class="text-2xl font-extrabold mono">{{ stats.skor_total }}</span>
+          <span class="text-xs font-bold uppercase text-gray-400">Skor Trading / 100</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 2 -->
+  <div id="tab2" class="tab-content hidden space-y-5">
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <div class="card p-5">
+        <h4 class="font-bold text-sm mb-1">Hasil per Sesi</h4>
+        <p class="text-xs text-gray-400 mb-4">Asia (06-14 WIB), London (14-19 WIB), NY (19-06 WIB)</p>
+        <div class="space-y-3">
+          {% for sesi, nilai in stats.sesi_map.items() %}
+          <div class="flex items-center justify-between text-xs mono">
+            <span class="font-bold w-20">{{ sesi }}</span>
+            <div class="flex-1 mx-3 bg-gray-100 h-2.5 rounded-full overflow-hidden">
+              <div class="{{ 'bg-profit' if nilai >= 0 else 'bg-loss' }} h-full" style="width: 70%"></div>
+            </div>
+            <span class="font-bold {{ 'text-profit' if nilai >= 0 else 'text-loss' }}">
+              {{ '+' if nilai > 0 else ('-' if nilai < 0 else '') }}${{ "{:,.2f}".format(nilai|abs) }}
+            </span>
+          </div>
+          {% else %}
+          <p class="text-xs text-gray-400">Belum ada data sesi.</p>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="card p-5">
+        <h4 class="font-bold text-sm mb-1">Hasil per Hari</h4>
+        <p class="text-xs text-gray-400 mb-4">Performa berdasarkan hari dalam seminggu</p>
+        <div class="space-y-2.5">
+          {% for hari, nilai in stats.hari_map.items() %}
+          <div class="flex items-center justify-between text-xs mono">
+            <span class="font-bold w-12">{{ hari }}</span>
+            <div class="flex-1 mx-3 bg-gray-100 h-2 rounded-full overflow-hidden">
+              {% if nilai != 0 %}
+              <div class="{{ 'bg-profit' if nilai > 0 else 'bg-loss' }} h-full" style="width: 65%"></div>
+              {% endif %}
+            </div>
+            <span class="font-bold {{ 'text-profit' if nilai > 0 else ('text-loss' if nilai < 0 else 'text-gray-400') }}">
+              {{ '-' if nilai < 0 else '' }}${{ "{:,.2f}".format(nilai|abs) }}
+            </span>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="card p-5">
+        <h4 class="font-bold text-sm mb-1">Hasil per Jam (WIB)</h4>
+        <p class="text-xs text-gray-400 mb-4">Jam scalping paling produktif vs rawan loss</p>
+        <div class="space-y-2 max-h-60 overflow-y-auto pr-1">
+          {% for jam, nilai in stats.jam_map.items() %}
+          <div class="flex items-center justify-between text-xs mono">
+            <span class="font-bold w-14">{{ jam }}</span>
+            <div class="flex-1 mx-2 bg-gray-100 h-2 rounded-full overflow-hidden">
+              {% if nilai != 0 %}
+              <div class="{{ 'bg-profit' if nilai > 0 else 'bg-loss' }} h-full" style="width: 65%"></div>
+              {% endif %}
+            </div>
+            <span class="font-bold {{ 'text-profit' if nilai > 0 else ('text-loss' if nilai < 0 else 'text-gray-400') }}">
+              {{ '+' if nilai > 0 else ('-' if nilai < 0 else '') }}${{ "{:,.2f}".format(nilai|abs) }}
+            </span>
+          </div>
+          {% else %}
+          <p class="text-xs text-gray-400">Belum ada data jam.</p>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+
+    <div class="card p-5 overflow-x-auto">
+      <h4 class="font-bold text-sm mb-1">Hasil per Pair</h4>
+      <p class="text-xs text-gray-400 mb-4">Pair mana yang menghasilkan dan mana yang menggerus saldo</p>
+      <table class="w-full text-left text-xs mono">
+        <thead>
+          <tr class="border-b border-gray-200 text-gray-400">
+            <th class="py-2">PAIR</th>
+            <th class="py-2 text-center">TOTAL TRADE</th>
+            <th class="py-2 text-center">WIN RATE</th>
+            <th class="py-2 text-center">PF</th>
+            <th class="py-2 text-right">NET PNL</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-100">
+          {% for p in stats.pair_list %}
+          <tr>
+            <td class="py-3 font-bold">{{ p.pair }}</td>
+            <td class="py-3 text-center">{{ p.total }}</td>
+            <td class="py-3 text-center">{{ p.win_rate }}%</td>
+            <td class="py-3 text-center">{{ p.pf }}</td>
+            <td class="py-3 text-right font-bold {{ 'text-profit' if p.net >= 0 else 'text-loss' }}">
+              {{ '+' if p.net > 0 else ('-' if p.net < 0 else '') }}${{ "{:,.2f}".format(p.net|abs) }}
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="5" class="py-4 text-center text-gray-400">Belum ada transaksi selesai.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- TAB 3 -->
+  <div id="tab3" class="tab-content hidden space-y-5">
+    <div class="card p-5">
+      <h4 class="font-bold text-sm mb-1">Kalender PnL Harian</h4>
+      <p class="text-xs text-gray-400 mb-4">Hijau = Hari Untung · Merah = Hari Rugi</p>
+      <div class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2.5">
+        {% for h in stats.harian_list %}
+        <div class="p-3 rounded-xl border {{ 'bg-[#E9F5F0] border-[#B7DFCE]' if h.pnl > 0 else ('bg-[#FCECE9] border-[#F2C1B9]' if h.pnl < 0 else 'bg-gray-50 border-gray-200') }}">
+          <p class="text-[11px] font-bold text-gray-500 mono">{{ h.tanggal }}</p>
+          <p class="text-sm font-extrabold mono mt-1 {{ 'text-profit' if h.pnl > 0 else ('text-loss' if h.pnl < 0 else 'text-gray-600') }}">
+            {{ '+' if h.pnl > 0 else ('-' if h.pnl < 0 else '') }}${{ "{:,.2f}".format(h.pnl|abs) }}
+          </p>
+          <p class="text-[10px] text-gray-500 mt-0.5">{{ h.trades }} Trade</p>
+        </div>
+        {% else %}
+        <p class="text-xs text-gray-400 col-span-full">Belum ada riwayat harian.</p>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="card p-5 overflow-x-auto">
+      <h4 class="font-bold text-sm mb-4">Tabel Performa per Periode</h4>
+      <table class="w-full text-left text-xs mono">
+        <thead>
+          <tr class="border-b border-gray-200 text-gray-400">
+            <th class="py-2">PERIODE</th>
+            <th class="py-2 text-center">TRADE</th>
+            <th class="py-2 text-center">WIN RATE</th>
+            <th class="py-2 text-right">PNL BERSIH</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-100">
+          {% for h in stats.harian_list %}
+          {% set wr = (h.wins / h.trades * 100)|round|int if h.trades > 0 else 0 %}
+          <tr>
+            <td class="py-3 font-bold">{{ h.tanggal }}</td>
+            <td class="py-3 text-center">{{ h.trades }}</td>
+            <td class="py-3 text-center">{{ wr }}%</td>
+            <td class="py-3 text-right font-bold {{ 'text-profit' if h.pnl >= 0 else 'text-loss' }}">
+              {{ '+' if h.pnl > 0 else ('-' if h.pnl < 0 else '') }}${{ "{:,.2f}".format(h.pnl|abs) }}
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="4" class="py-4 text-center text-gray-400">Belum ada data periode.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <!-- TABEL RIWAYAT PER TRANSAKSI (RESET TIAP BULAN & BISA DIGESER KE BULAN SEBELUMNYA) -->
+    <div class="card p-5">
+      <div class="flex flex-wrap justify-between items-start mb-3 gap-2">
+        <div>
+          <h4 class="font-bold text-sm">Riwayat Per Transaksi (Per Bulan)</h4>
+          <p class="text-xs text-gray-400">Otomatis reset setiap awal bulan · Semua riwayat bulan sebelumnya tetap tersimpan & bisa digeser</p>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button onclick="geserBulan(-1)" id="btn-prev-month" class="px-2.5 py-1 rounded-lg border border-gray-200 bg-gray-50 hover:bg-gray-100 text-xs font-bold text-gray-700 transition" title="Bulan Lebih Baru">
+            ◀
+          </button>
+          <button onclick="geserBulan(1)" id="btn-next-month" class="px-2.5 py-1 rounded-lg border border-gray-200 bg-gray-50 hover:bg-gray-100 text-xs font-bold text-gray-700 transition" title="Bulan Sebelumnya">
+            ▶
+          </button>
+        </div>
+      </div>
+
+      <!-- Bar Navigasi Bulan yang Bisa Digeser (Horizontal Scroll / Swipe) -->
+      <div id="month-selector-bar" class="flex gap-2 overflow-x-auto no-scrollbar pb-3 mb-4 border-b border-gray-100">
+        {% for m in stats.monthly_trades_list %}
+        <button
+          onclick="pilihBulan({{ loop.index0 }})"
+          id="month-chip-{{ loop.index0 }}"
+          class="month-chip shrink-0 px-3.5 py-1.5 rounded-full border text-xs font-semibold transition flex items-center gap-2 {{ 'month-chip-active' if loop.index0 == 0 else 'bg-[#F7F6F0] text-gray-600 border-[#E5E2D7] hover:bg-gray-100' }}">
+          <span>{{ m.label }}{{ ' (Bulan Ini)' if m.is_current else '' }}</span>
+          <span class="mono text-[11px] px-1.5 py-0.2 rounded {{ 'bg-white/20 text-white' if loop.index0 == 0 else 'bg-white text-gray-500' }}">
+            {{ m.total_count }}
+          </span>
         </button>
+        {% endfor %}
       </div>
-    </header>
 
-    <!-- Bento Grid Ringkasan -->
-    <section class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-      <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-5">
-        <span class="text-xs font-semibold uppercase tracking-wider text-emerald-500">Total DP</span>
-        <p id="totalDp" class="mt-2 text-2xl font-bold font-mono">Rp 0</p>
-      </div>
-      <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-5">
-        <span class="text-xs font-semibold uppercase tracking-wider text-rose-500">Total WD</span>
-        <p id="totalWd" class="mt-2 text-2xl font-bold font-mono">Rp 0</p>
-      </div>
-      <div class="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-5">
-        <span class="text-xs font-semibold uppercase tracking-wider text-indigo-400">Total Entry</span>
-        <p id="totalEntry" class="mt-2 text-2xl font-bold font-mono">Rp 0</p>
-      </div>
-    </section>
-
-    <!-- Bento Grid: Form Input + Tabel Riwayat -->
-    <section class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-      <form id="txForm" class="lg:col-span-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-5 space-y-4 h-fit">
-        <h2 class="text-base font-semibold">Input Transaksi Baru</h2>
-
-        <div>
-          <label class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Jenis Transaksi</label>
-          <select id="txType" class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm">
-            <option value="DP">DP (Deposit)</option>
-            <option value="WD">WD (Withdraw)</option>
-            <option value="ENTRY">ENTRY</option>
-          </select>
-        </div>
-
-        <div>
-          <label class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Nominal (IDR)</label>
-          <input id="amount" type="number" min="1" step="any" required placeholder="500000"
-            class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm font-mono" />
-        </div>
-
-        <div>
-          <div class="flex items-center justify-between mb-1">
-            <label class="text-xs font-medium text-slate-500 dark:text-slate-400">Catatan Manual</label>
-            <span id="noteHint" class="text-[11px] text-amber-500">Wajib untuk DP & WD</span>
+      <!-- Konten Tabel Per Bulan (Bisa di-swipe di HP) -->
+      <div id="monthly-swipe-area" class="overflow-x-auto">
+        {% for m in stats.monthly_trades_list %}
+        <div id="month-panel-{{ loop.index0 }}" class="month-panel {{ '' if loop.index0 == 0 else 'hidden' }}">
+          <!-- Ringkasan Bulan Terpilih -->
+          <div class="flex flex-wrap justify-between items-center bg-[#F7F6F0] px-3.5 py-2.5 rounded-xl mb-3 text-xs mono">
+            <span class="font-bold text-gray-700">Periode: {{ m.label }}</span>
+            <div class="flex gap-4">
+              <span class="text-gray-500">Total: <b>{{ m.total_count }} Trade</b></span>
+              <span class="font-bold {{ 'text-profit' if m.total_pnl > 0 else ('text-loss' if m.total_pnl < 0 else 'text-gray-600') }}">
+                Net: {{ '+' if m.total_pnl > 0 else ('-' if m.total_pnl < 0 else '') }}${{ "{:,.2f}".format(m.total_pnl|abs) }}
+              </span>
+            </div>
           </div>
-          <div class="flex flex-wrap gap-1.5 mb-2">
-            <button type="button" data-tag="Transfer Bank" class="tag-btn text-xs px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-indigo-500/20">Transfer Bank</button>
-            <button type="button" data-tag="E-Wallet" class="tag-btn text-xs px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-indigo-500/20">E-Wallet</button>
-            <button type="button" data-tag="Koreksi Manual" class="tag-btn text-xs px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-indigo-500/20">Koreksi Manual</button>
-          </div>
-          <textarea id="note" rows="3" placeholder="Tulis catatan manual transaksi..."
-            class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm"></textarea>
-        </div>
 
-        <p id="formMsg" class="text-xs text-rose-500 min-h-[16px]"></p>
-
-        <button type="submit" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition">
-          Simpan Transaksi
-        </button>
-      </form>
-
-      <div class="lg:col-span-8 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-5 space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex gap-1.5">
-            <button data-filter="ALL" class="filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 text-white">Semua</button>
-            <button data-filter="DP" class="filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800">DP</button>
-            <button data-filter="WD" class="filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800">WD</button>
-            <button data-filter="ENTRY" class="filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800">ENTRY</button>
-          </div>
-          <input id="searchInput" type="text" placeholder="Cari catatan / admin..."
-            class="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs w-52" />
-        </div>
-
-        <div class="overflow-x-auto">
-          <table class="w-full text-left text-sm">
-            <thead class="border-b border-slate-200 dark:border-slate-800 text-xs uppercase text-slate-400">
-              <tr>
-                <th class="py-2.5 pr-3">Jenis</th>
-                <th class="py-2.5 pr-3">Nominal</th>
-                <th class="py-2.5 pr-3">Catatan Manual</th>
-                <th class="py-2.5 pr-3">Sumber</th>
-                <th class="py-2.5">Waktu</th>
+          <table class="w-full text-left text-xs mono">
+            <thead>
+              <tr class="border-b border-gray-200 text-gray-400">
+                <th class="py-2">ID</th>
+                <th class="py-2">WAKTU CLOSE</th>
+                <th class="py-2">PAIR</th>
+                <th class="py-2 text-center">ARAH</th>
+                <th class="py-2 text-center">LOT</th>
+                <th class="py-2 text-right">ENTRY</th>
+                <th class="py-2 text-center">BROKER</th>
+                <th class="py-2">CATATAN</th>
+                <th class="py-2 text-right">HASIL ($)</th>
               </tr>
             </thead>
-            <tbody id="txBody" class="divide-y divide-slate-100 dark:divide-slate-800/70"></tbody>
+            <tbody class="divide-y divide-gray-100">
+              {% for t in m.trades %}
+              <tr>
+                <td class="py-3 text-gray-400">#{{ t.id }}</td>
+                <td class="py-3 whitespace-nowrap">{{ t.waktu_close }}</td>
+                <td class="py-3 font-bold">{{ t.pair }}</td>
+                <td class="py-3 text-center">
+                  <span class="px-2 py-0.5 rounded text-[11px] font-bold {{ 'bg-[#E9F5F0] text-profit' if t.arah == 'Long' else 'bg-[#FCECE9] text-loss' }}">
+                    {{ t.arah|upper }}
+                  </span>
+                </td>
+                <td class="py-3 text-center font-semibold">{{ "%.2f"|format(t.lot) }}</td>
+                <td class="py-3 text-right">{{ t.entry_price }}</td>
+                <td class="py-3 text-center text-gray-500">{{ t.broker }}</td>
+                <td class="py-3 text-gray-500 max-w-[160px] truncate" title="{{ t.catatan }}">{{ t.catatan }}</td>
+                <td class="py-3 text-right font-bold {{ 'text-profit' if t.pnl > 0 else ('text-loss' if t.pnl < 0 else 'text-gray-500') }}">
+                  {{ '+' if t.pnl > 0 else ('-' if t.pnl < 0 else '') }}${{ "{:,.2f}".format(t.pnl|abs) }}
+                </td>
+              </tr>
+              {% else %}
+              <tr>
+                <td colspan="9" class="py-6 text-center text-gray-400">
+                  Belum ada transaksi selesai di bulan {{ m.label }}. Geser ke kanan (▶) atau pilih bulan sebelumnya di atas.
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
           </table>
         </div>
+        {% endfor %}
       </div>
-    </section>
+    </div>
+  </div>
+
+  <!-- TAB 4: REKAP BULANAN (DISATUKAN) & DASHBOARD TAHUNAN -->
+  <div id="tab4" class="tab-content hidden space-y-5">
+    <!-- Ringkasan Dashboard Tahunan -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+      {% for y in stats.yearly_summary_list %}
+      <div class="card p-5">
+        <div class="flex justify-between items-center mb-2">
+          <span class="text-xs font-bold uppercase tracking-wider text-gray-400">Report Tahunan {{ y.tahun }}</span>
+          <span class="px-2 py-0.5 text-[11px] font-bold rounded-full bg-[#F2EFE6] text-[#A46B1E] mono">
+            {{ y.jumlah_bulan }} Bulan
+          </span>
+        </div>
+        <h3 class="text-2xl font-extrabold mono {{ 'text-profit' if y.total_pnl > 0 else ('text-loss' if y.total_pnl < 0 else 'text-gray-800') }}">
+          {{ '+' if y.total_pnl > 0 else ('-' if y.total_pnl < 0 else '') }}${{ "{:,.2f}".format(y.total_pnl|abs) }}
+        </h3>
+        <div class="flex justify-between text-xs text-gray-500 mono mt-2 pt-2 border-t border-gray-100">
+          <span>{{ y.total_count }} Trade ({{ y.win_count }}W / {{ y.loss_count }}L)</span>
+          <span>WR: <b>{{ y.win_rate }}%</b></span>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+
+    <!-- Grafik Performa Bulanan -->
+    <div class="card p-5">
+      <h4 class="font-bold text-sm mb-1">Grafik Akumulasi Per Bulan</h4>
+      <p class="text-xs text-gray-400 mb-4">Perbandingan hasil bersih ($) tiap bulan</p>
+      <div class="h-52">
+        <canvas id="monthlySummaryChart"></canvas>
+      </div>
+    </div>
+
+    <!-- Tabel Total Riwayat Keseluruhan Setiap Bulan Dijadikan Satu -->
+    <div class="card p-5 overflow-x-auto">
+      <div class="flex flex-wrap justify-between items-center mb-4 gap-2">
+        <div>
+          <h4 class="font-bold text-sm">Rekap Total Riwayat Bulanan (Semua Bulan)</h4>
+          <p class="text-xs text-gray-400">Setiap bulan digabung dalam satu rekap · Klik "Lihat Detail" untuk membuka bulan tersebut</p>
+        </div>
+        <span class="text-xs mono font-bold {{ 'text-profit' if stats.net_pnl >= 0 else 'text-loss' }}">
+          Total Keseluruhan: {{ '+' if stats.net_pnl > 0 else ('-' if stats.net_pnl < 0 else '') }}${{ "{:,.2f}".format(stats.net_pnl|abs) }}
+        </span>
+      </div>
+      <table class="w-full text-left text-xs mono">
+        <thead>
+          <tr class="border-b border-gray-200 text-gray-400">
+            <th class="py-2">BULAN</th>
+            <th class="py-2 text-center">TOTAL TRADE</th>
+            <th class="py-2 text-center">W / L</th>
+            <th class="py-2 text-center">WIN RATE</th>
+            <th class="py-2 text-right">TOTAL PNL</th>
+            <th class="py-2 text-right">AKSI</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-100">
+          {% for m in stats.monthly_trades_list %}
+          <tr>
+            <td class="py-3 font-bold">
+              {{ m.label }}
+              {% if m.is_current %}
+              <span class="ml-1.5 px-2 py-0.5 text-[10px] rounded-full bg-[#E9F5F0] text-profit font-semibold">Aktif</span>
+              {% endif %}
+            </td>
+            <td class="py-3 text-center">{{ m.total_count }}</td>
+            <td class="py-3 text-center text-gray-500">{{ m.win_count }}W / {{ m.loss_count }}L</td>
+            <td class="py-3 text-center">{{ m.win_rate }}%</td>
+            <td class="py-3 text-right font-bold {{ 'text-profit' if m.total_pnl > 0 else ('text-loss' if m.total_pnl < 0 else 'text-gray-500') }}">
+              {{ '+' if m.total_pnl > 0 else ('-' if m.total_pnl < 0 else '') }}${{ "{:,.2f}".format(m.total_pnl|abs) }}
+            </td>
+            <td class="py-3 text-right">
+              <button onclick="bukaDetailBulan({{ loop.index0 }})" class="px-2.5 py-1 rounded-lg bg-[#F7F6F0] hover:bg-[#ECE9DF] border border-[#E5E2D7] text-[11px] font-semibold text-gray-700 transition">
+                Lihat Detail
+              </button>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+
+  <!-- TAB 5: RIWAYAT DEPOSIT, WITHDRAW & JEJAK PERUBAHAN SALDO -->
+  <div id="tab5" class="tab-content hidden space-y-5">
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div class="card p-4">
+        <p class="text-[11px] uppercase text-gray-400 font-semibold">Total Deposit</p>
+        <p class="text-lg font-bold mono text-profit mt-1">+${{ "{:,.2f}".format(stats.total_deposit) }}</p>
+        <p class="text-[11px] text-gray-400">Dana masuk (bertambah)</p>
+      </div>
+      <div class="card p-4">
+        <p class="text-[11px] uppercase text-gray-400 font-semibold">Total Withdraw</p>
+        <p class="text-lg font-bold mono text-loss mt-1">-${{ "{:,.2f}".format(stats.total_withdraw) }}</p>
+        <p class="text-[11px] text-gray-400">Dana ditarik (berkurang)</p>
+      </div>
+      <div class="card p-4">
+        <p class="text-[11px] uppercase text-gray-400 font-semibold">Hasil Trading (Net PnL)</p>
+        <p class="text-lg font-bold mono mt-1 {{ 'text-profit' if stats.net_pnl >= 0 else 'text-loss' }}">
+          {{ '+' if stats.net_pnl > 0 else ('-' if stats.net_pnl < 0 else '') }}${{ "{:,.2f}".format(stats.net_pnl|abs) }}
+        </p>
+        <p class="text-[11px] text-gray-400">Dari profit & loss trade</p>
+      </div>
+      <div class="card p-4">
+        <p class="text-[11px] uppercase text-gray-400 font-semibold">Saldo Terkini</p>
+        <p class="text-lg font-bold mono mt-1">${{ "{:,.2f}".format(stats.saldo) }}</p>
+        <p class="text-[11px] text-gray-400">Kas bersih + PnL trade</p>
+      </div>
+    </div>
+
+    <!-- Riwayat Khusus Deposit & Withdraw -->
+    <div class="card p-5 overflow-x-auto">
+      <h4 class="font-bold text-sm mb-1">Riwayat Deposit & Withdraw</h4>
+      <p class="text-xs text-gray-400 mb-4">Catatan setoran modal (Deposit) dan penarikan dana (Withdraw)</p>
+      <table class="w-full text-left text-xs mono">
+        <thead>
+          <tr class="border-b border-gray-200 text-gray-400">
+            <th class="py-2">WAKTU</th>
+            <th class="py-2 text-center">JENIS</th>
+            <th class="py-2">KETERANGAN</th>
+            <th class="py-2 text-center">EFEK SALDO</th>
+            <th class="py-2 text-right">NOMINAL ($)</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-100">
+          {% for k in stats.kas_history_list %}
+          <tr>
+            <td class="py-3 whitespace-nowrap text-gray-500">{{ k.waktu }}</td>
+            <td class="py-3 text-center">
+              <span class="px-2 py-0.5 rounded text-[11px] font-bold {{ 'bg-[#E9F5F0] text-profit' if k.nominal >= 0 else 'bg-[#FCECE9] text-loss' }}">
+                {{ k.tipe }}
+              </span>
+            </td>
+            <td class="py-3">{{ k.catatan }}</td>
+            <td class="py-3 text-center text-gray-600">{{ k.arah_saldo }}</td>
+            <td class="py-3 text-right font-bold {{ 'text-profit' if k.nominal >= 0 else 'text-loss' }}">
+              {{ '+' if k.nominal > 0 else ('-' if k.nominal < 0 else '') }}${{ "{:,.2f}".format(k.nominal|abs) }}
+            </td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="5" class="py-5 text-center text-gray-400">Belum ada riwayat Deposit atau Withdraw.</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Jejak Lengkap: Bertambah / Berkurang Karena Deposit, Withdraw, atau Profit/Loss Trade -->
+    <div id="jejak-saldo-card" class="card p-5">
+      <div class="flex flex-wrap justify-between items-start gap-3 mb-4">
+        <div>
+          <h4 class="font-bold text-sm mb-1">Jejak Perubahan Saldo (Deposit, Withdraw & Trade)</h4>
+          <p class="text-xs text-gray-400">Halaman 1 selalu transaksi terbaru · Halaman berikutnya (2, 3, 4...) transaksi lama</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 text-xs mono">
+          <select id="mutasi-filter-jenis" onchange="filterMutasi()" class="px-2.5 py-1 rounded-lg border border-[#E5E2D7] bg-[#F7F6F0] font-semibold text-gray-700">
+            <option value="ALL">Semua Mutasi</option>
+            <option value="DEPOSIT">Deposit</option>
+            <option value="WITHDRAW">Withdraw</option>
+            <option value="PROFIT">Profit Trade</option>
+            <option value="LOSS">Loss Trade</option>
+          </select>
+          <select id="mutasi-per-page" onchange="ubahUkuranHalamanMutasi(this.value)" class="px-2.5 py-1 rounded-lg border border-[#E5E2D7] bg-[#F7F6F0] font-semibold text-gray-700">
+            <option value="50" selected>50 / halaman</option>
+            <option value="100">100 / halaman</option>
+          </select>
+          <a href="/export/mutasi.csv" class="px-2.5 py-1 rounded-lg border border-[#E5E2D7] bg-white hover:bg-gray-100 font-semibold text-gray-700 transition">CSV Mutasi</a>
+          <a href="/export/trades.csv" class="px-2.5 py-1 rounded-lg border border-[#E5E2D7] bg-white hover:bg-gray-100 font-semibold text-gray-700 transition">CSV Trade</a>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap justify-between items-center gap-2 mb-3 text-xs mono">
+        <span id="mutasi-page-info" class="text-gray-500">Memuat data...</span>
+        <div id="mutasi-pagination-top" class="flex flex-wrap items-center gap-1"></div>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-xs mono">
+          <thead>
+            <tr class="border-b border-gray-200 text-gray-400">
+              <th class="py-2">WAKTU</th>
+              <th class="py-2">SUMBER TRANSAKSI</th>
+              <th class="py-2">PENYEBAB PERUBAHAN SALDO</th>
+              <th class="py-2 text-right">PERUBAHAN</th>
+              <th class="py-2 text-right">SALDO SETELAHNYA</th>
+            </tr>
+          </thead>
+          <tbody id="mutasi-tbody" class="divide-y divide-gray-100">
+            {% for m in stats.mutasi_saldo_list %}
+            <tr class="mutasi-row" data-perubahan="{{ m.perubahan }}" data-efek="{{ m.efek_saldo }}">
+              <td class="py-3 whitespace-nowrap text-gray-500">{{ m.waktu }}</td>
+              <td class="py-3 font-bold">{{ m.sumber }}</td>
+              <td class="py-3">
+                <span class="px-2 py-0.5 rounded text-[11px] font-semibold {{ 'bg-[#E9F5F0] text-profit' if m.perubahan > 0 else ('bg-[#FCECE9] text-loss' if m.perubahan < 0 else 'bg-gray-100 text-gray-600') }}">
+                  {{ m.efek_saldo }}
+                </span>
+              </td>
+              <td class="py-3 text-right font-bold {{ 'text-profit' if m.perubahan > 0 else ('text-loss' if m.perubahan < 0 else 'text-gray-500') }}">
+                {{ '+' if m.perubahan > 0 else ('-' if m.perubahan < 0 else '') }}${{ "{:,.2f}".format(m.perubahan|abs) }}
+              </td>
+              <td class="py-3 text-right font-bold">${{ "{:,.2f}".format(m.saldo_setelah) }}</td>
+            </tr>
+            {% else %}
+            <tr id="mutasi-empty-row">
+              <td colspan="5" class="py-5 text-center text-gray-400">Belum ada perubahan saldo tercatat.</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="flex flex-wrap justify-between items-center gap-2 mt-4 pt-3 border-t border-gray-100 text-xs mono">
+        <span id="mutasi-page-info-bottom" class="text-gray-500"></span>
+        <div id="mutasi-pagination-bottom" class="flex flex-wrap items-center gap-1"></div>
+      </div>
+    </div>
   </div>
 
   <script>
-    let currentFilter = 'ALL';
+    const totalMonths = {{ stats.monthly_trades_list|length }};
+    let currentMonthIdx = 0;
 
-    const fmtIDR = (n) => new Intl.NumberFormat('id-ID', {
-      style: 'currency', currency: 'IDR', maximumFractionDigits: 0
-    }).format(Number(n || 0));
+    function pilihBulan(idx) {
+      if (idx < 0 || idx >= totalMonths) return;
+      currentMonthIdx = idx;
+      sessionStorage.setItem('activeMonthIdx', idx);
 
-    document.getElementById('themeToggle').addEventListener('click', () => {
-      document.documentElement.classList.toggle('dark');
-    });
-
-    document.getElementById('txType').addEventListener('change', (e) => {
-      const hint = document.getElementById('noteHint');
-      hint.textContent = e.target.value === 'ENTRY' ? 'Opsional untuk ENTRY' : 'Wajib untuk DP & WD';
-    });
-
-    document.querySelectorAll('.tag-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const noteEl = document.getElementById('note');
-        const tag = btn.dataset.tag;
-        noteEl.value = noteEl.value ? `${noteEl.value} • ${tag}` : tag;
-        noteEl.focus();
+      document.querySelectorAll('.month-panel').forEach(el => el.classList.add('hidden'));
+      document.querySelectorAll('.month-chip').forEach(el => {
+        el.classList.remove('month-chip-active');
+        el.classList.add('bg-[#F7F6F0]', 'text-gray-600', 'border-[#E5E2D7]');
+        const badge = el.querySelector('span:last-child');
+        if (badge) {
+          badge.classList.remove('bg-white/20', 'text-white');
+          badge.classList.add('bg-white', 'text-gray-500');
+        }
       });
+
+      const activePanel = document.getElementById('month-panel-' + idx);
+      const activeChip = document.getElementById('month-chip-' + idx);
+      if (activePanel) activePanel.classList.remove('hidden');
+      if (activeChip) {
+        activeChip.classList.add('month-chip-active');
+        activeChip.classList.remove('bg-[#F7F6F0]', 'text-gray-600', 'border-[#E5E2D7]');
+        const badge = activeChip.querySelector('span:last-child');
+        if (badge) {
+          badge.classList.remove('bg-white', 'text-gray-500');
+          badge.classList.add('bg-white/20', 'text-white');
+        }
+        activeChip.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+      }
+    }
+
+    function geserBulan(delta) {
+      pilihBulan(currentMonthIdx + delta);
+    }
+
+    function bukaDetailBulan(idx) {
+      switchTab('tab3');
+      pilihBulan(idx);
+      const bar = document.getElementById('month-selector-bar');
+      if (bar) bar.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    // Dukungan gesture geser (touch swipe) di layar HP pada area tabel riwayat per transaksi
+    const swipeArea = document.getElementById('monthly-swipe-area');
+    let touchStartX = 0;
+    if (swipeArea) {
+      swipeArea.addEventListener('touchstart', (e) => {
+        touchStartX = e.changedTouches[0].screenX;
+      }, { passive: true });
+
+      swipeArea.addEventListener('touchend', (e) => {
+        const diff = touchStartX - e.changedTouches[0].screenX;
+        if (Math.abs(diff) > 60) {
+          if (diff > 0) {
+            geserBulan(1);  // Geser kiri -> bulan sebelumnya
+          } else {
+            geserBulan(-1); // Geser kanan -> bulan lebih baru
+          }
+        }
+      }, { passive: true });
+    }
+
+    function switchTab(tabId) {
+      sessionStorage.setItem('activeTab', tabId);
+      document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+      document.querySelectorAll('.tab-btn').forEach(el => {
+        el.classList.remove('tab-active', 'text-white');
+        el.classList.add('bg-white', 'text-gray-600');
+      });
+      document.getElementById(tabId).classList.remove('hidden');
+      const activeBtn = document.getElementById('btn-' + tabId);
+      activeBtn.classList.add('tab-active');
+      activeBtn.classList.remove('bg-white', 'text-gray-600');
+    }
+
+    // Pulihkan tab aktif, bulan aktif & posisi scroll sebelum refresh otomatis
+    document.addEventListener('DOMContentLoaded', () => {
+      const savedTab = sessionStorage.getItem('activeTab');
+      if (savedTab && document.getElementById(savedTab)) {
+        switchTab(savedTab);
+      }
+      const savedMonth = sessionStorage.getItem('activeMonthIdx');
+      if (savedMonth !== null) {
+        const idx = parseInt(savedMonth, 10);
+        if (!isNaN(idx) && idx >= 0 && idx < totalMonths) {
+          pilihBulan(idx);
+        }
+      }
+      const savedPageSize = sessionStorage.getItem('mutasiPageSize');
+      if (savedPageSize) {
+        const parsedSize = parseInt(savedPageSize, 10);
+        if (parsedSize === 50 || parsedSize === 100) {
+          mutasiPageSize = parsedSize;
+          const sel = document.getElementById('mutasi-per-page');
+          if (sel) sel.value = String(mutasiPageSize);
+        }
+      }
+      const savedMutasiPage = sessionStorage.getItem('mutasiPage');
+      if (savedMutasiPage) {
+        const parsedPage = parseInt(savedMutasiPage, 10);
+        if (!isNaN(parsedPage) && parsedPage >= 1) {
+          mutasiCurrentPage = parsedPage;
+        }
+      }
+      renderMutasiPagination();
+
+      const savedScroll = sessionStorage.getItem('scrollPos');
+      if (savedScroll) {
+        window.scrollTo(0, parseInt(savedScroll, 10));
+        sessionStorage.removeItem('scrollPos');
+      }
     });
 
-    document.querySelectorAll('.filter-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        currentFilter = btn.dataset.filter;
-        document.querySelectorAll('.filter-btn').forEach((b) => {
-          b.className = 'filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800';
-        });
-        btn.className = 'filter-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 text-white';
-        loadData();
-      });
+    const eqData = {{ stats.equity_curve | tojson }};
+    const labels = eqData.length ? eqData.map(d => d.label) : ['Mulai'];
+    const pnlValues = eqData.length ? eqData.map(d => d.pnl) : [0];
+
+    new Chart(document.getElementById('equityChart'), {
+      type: 'line',
+      data: {
+        labels: labels,
+        datasets: [{
+          data: pnlValues,
+          borderColor: '#1B6B50',
+          backgroundColor: 'rgba(27, 107, 80, 0.1)',
+          fill: true,
+          tension: 0.3,
+          pointRadius: 3
+        }]
+      },
+      options: { plugins: { legend: { display: false } }, maintainAspectRatio: false }
     });
 
-    document.getElementById('searchInput').addEventListener('input', () => loadData());
+    const harianData = {{ stats.harian_list[:7] | reverse | list | tojson }};
+    new Chart(document.getElementById('dailyBarMini'), {
+      type: 'bar',
+      data: {
+        labels: harianData.map(d => d.tanggal.slice(5)),
+        datasets: [{
+          data: harianData.map(d => d.pnl),
+          backgroundColor: harianData.map(d => d.pnl >= 0 ? '#1B6B50' : '#B83B2B'),
+          borderRadius: 4
+        }]
+      },
+      options: { plugins: { legend: { display: false } }, maintainAspectRatio: false }
+    });
 
-    document.getElementById('txForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const msgEl = document.getElementById('formMsg');
-      msgEl.textContent = '';
+    new Chart(document.getElementById('directionChart'), {
+      type: 'doughnut',
+      data: {
+        labels: ['Long', 'Short'],
+        datasets: [{
+          data: [{{ stats.long_count }}, {{ stats.short_count }}],
+          backgroundColor: ['#1B6B50', '#B83B2B'],
+          borderWidth: 0
+        }]
+      },
+      options: { cutout: '70%', plugins: { legend: { display: false } } }
+    });
 
-      const payload = {
-        tx_type: document.getElementById('txType').value,
-        amount: document.getElementById('amount').value,
-        note: document.getElementById('note').value,
-      };
+    new Chart(document.getElementById('radarChart'), {
+      type: 'radar',
+      data: {
+        labels: ['Profit Factor', 'Konsistensi', 'Kontrol DD', 'Win Rate', 'Rasio W/L'],
+        datasets: [{
+          data: {{ stats.radar | tojson }},
+          borderColor: '#C68B2C',
+          backgroundColor: 'rgba(198, 139, 44, 0.2)',
+          pointBackgroundColor: '#C68B2C'
+        }]
+      },
+      options: {
+        scales: { r: { min: 0, max: 100, ticks: { display: false } } },
+        plugins: { legend: { display: false } },
+        maintainAspectRatio: false
+      }
+    });
 
-      const res = await fetch('/api/transactions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        msgEl.textContent = data.detail || 'Gagal menyimpan transaksi';
+    const monthlyChartRaw = {{ stats.monthly_trades_list | reverse | list | tojson }};
+    new Chart(document.getElementById('monthlySummaryChart'), {
+      type: 'bar',
+      data: {
+        labels: monthlyChartRaw.map(m => m.label),
+        datasets: [{
+          label: 'Net PnL ($)',
+          data: monthlyChartRaw.map(m => m.total_pnl),
+          backgroundColor: monthlyChartRaw.map(m => m.total_pnl >= 0 ? '#1B6B50' : '#B83B2B'),
+          borderRadius: 6
+        }]
+      },
+      options: {
+        plugins: { legend: { display: false } },
+        maintainAspectRatio: false
+      }
+    });
+
+    // Auto-refresh setiap 3 menit (180.000 ms) tanpa reset tab, bulan, dan posisi scroll
+    setInterval(() => {
+      sessionStorage.setItem('scrollPos', window.scrollY);
+      location.reload();
+    }, 180000);
+
+    // Pagination Jejak Perubahan Saldo (default 50/halaman, bisa pilih 100/halaman; Hal 1 = terbaru, Hal 2+ = transaksi lama)
+    let mutasiCurrentPage = 1;
+    let mutasiPageSize = 50;
+
+    let mutasiFilterJenis = 'ALL';
+
+    function cocokFilterMutasi(row) {
+      if (mutasiFilterJenis === 'ALL') return true;
+      const efek = (row.dataset.efek || '').toUpperCase();
+      const ubah = parseFloat(row.dataset.perubahan || '0');
+      if (mutasiFilterJenis === 'DEPOSIT') return efek.includes('DEPOSIT');
+      if (mutasiFilterJenis === 'WITHDRAW') return efek.includes('WITHDRAW');
+      if (mutasiFilterJenis === 'PROFIT') return efek.includes('PROFIT') || (ubah > 0 && !efek.includes('DEPOSIT'));
+      if (mutasiFilterJenis === 'LOSS') return efek.includes('LOSS') || (ubah < 0 && !efek.includes('WITHDRAW'));
+      return true;
+    }
+
+    function filterMutasi() {
+      const sel = document.getElementById('mutasi-filter-jenis');
+      mutasiFilterJenis = sel ? sel.value : 'ALL';
+      mutasiCurrentPage = 1;
+      renderMutasiPagination();
+    }
+
+    function renderMutasiPagination() {
+      const allRows = Array.from(document.querySelectorAll('#mutasi-tbody tr.mutasi-row'));
+      allRows.forEach(r => r.classList.add('hidden'));
+      const rows = allRows.filter(cocokFilterMutasi);
+      const totalRows = rows.length;
+      const infoTop = document.getElementById('mutasi-page-info');
+      const infoBottom = document.getElementById('mutasi-page-info-bottom');
+      const navTop = document.getElementById('mutasi-pagination-top');
+      const navBottom = document.getElementById('mutasi-pagination-bottom');
+
+      if (!infoTop || !navTop) return;
+
+      if (totalRows === 0) {
+        infoTop.textContent = '0 transaksi';
+        if (infoBottom) infoBottom.textContent = '';
+        navTop.innerHTML = '';
+        if (navBottom) navBottom.innerHTML = '';
         return;
       }
 
-      document.getElementById('amount').value = '';
-      document.getElementById('note').value = '';
-      loadData();
-    });
+      const totalPages = Math.max(1, Math.ceil(totalRows / mutasiPageSize));
+      if (mutasiCurrentPage > totalPages) mutasiCurrentPage = totalPages;
+      if (mutasiCurrentPage < 1) mutasiCurrentPage = 1;
 
-    async function loadData() {
-      const search = encodeURIComponent(document.getElementById('searchInput').value);
-      const res = await fetch(`/api/transactions?type=${currentFilter}&search=${search}`);
-      const data = await res.json();
+      const startIdx = (mutasiCurrentPage - 1) * mutasiPageSize;
+      const endIdx = Math.min(startIdx + mutasiPageSize, totalRows);
 
-      document.getElementById('totalDp').textContent = fmtIDR(data.summary.total_dp);
-      document.getElementById('totalWd').textContent = fmtIDR(data.summary.total_wd);
-      document.getElementById('totalEntry').textContent = fmtIDR(data.summary.total_entry);
+      rows.forEach((row, idx) => {
+        if (idx >= startIdx && idx < endIdx) {
+          row.classList.remove('hidden');
+        } else {
+          row.classList.add('hidden');
+        }
+      });
 
-      const rows = data.transactions || [];
-      const badgeMap = {
-        DP: 'bg-emerald-500/15 text-emerald-400',
-        WD: 'bg-rose-500/15 text-rose-400',
-        ENTRY: 'bg-indigo-500/15 text-indigo-400',
-      };
+      const statusText = `Halaman ${mutasiCurrentPage} dari ${totalPages} · Menampilkan ${startIdx + 1}–${endIdx} dari ${totalRows} transaksi`;
+      infoTop.textContent = statusText;
+      if (infoBottom) infoBottom.textContent = statusText;
 
-      document.getElementById('txBody').innerHTML = rows.length
-        ? rows.map((r) => `
-            <tr>
-              <td class="py-2.5 pr-3"><span class="px-2 py-0.5 rounded-md text-xs font-mono font-semibold ${badgeMap[r.tx_type] || ''}">${r.tx_type}</span></td>
-              <td class="py-2.5 pr-3 font-mono font-semibold">${fmtIDR(r.amount)}</td>
-              <td class="py-2.5 pr-3 max-w-xs truncate" title="${(r.note || '').replace(/"/g, '&quot;')}">${r.note}</td>
-              <td class="py-2.5 pr-3 text-xs text-slate-400">${r.source}</td>
-              <td class="py-2.5 text-xs font-mono text-slate-400">${new Date(r.created_at).toLocaleString('id-ID')}</td>
-            </tr>
-          `).join('')
-        : `<tr><td colspan="5" class="py-6 text-center text-slate-400">Belum ada data transaksi.</td></tr>`;
+      let buttonsHtml = '';
+      buttonsHtml += `<button onclick="pindahHalamanMutasi(${mutasiCurrentPage - 1})" ${mutasiCurrentPage <= 1 ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg border border-[#E5E2D7] bg-white hover:bg-gray-100 disabled:opacity-40 font-bold">◀</button>`;
+
+      for (let p = 1; p <= totalPages; p++) {
+        if (p === mutasiCurrentPage) {
+          buttonsHtml += `<button onclick="pindahHalamanMutasi(${p})" class="px-2.5 py-1 rounded-lg border border-[#1E2022] bg-[#1E2022] text-white font-bold">${p}</button>`;
+        } else {
+          buttonsHtml += `<button onclick="pindahHalamanMutasi(${p})" class="px-2.5 py-1 rounded-lg border border-[#E5E2D7] bg-[#F7F6F0] hover:bg-gray-100 text-gray-700">${p}</button>`;
+        }
+      }
+
+      buttonsHtml += `<button onclick="pindahHalamanMutasi(${mutasiCurrentPage + 1})" ${mutasiCurrentPage >= totalPages ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg border border-[#E5E2D7] bg-white hover:bg-gray-100 disabled:opacity-40 font-bold">▶</button>`;
+
+      navTop.innerHTML = buttonsHtml;
+      if (navBottom) navBottom.innerHTML = buttonsHtml;
     }
 
-    loadData();
-    setInterval(loadData, 5000);
+    function pindahHalamanMutasi(page) {
+      mutasiCurrentPage = page;
+      sessionStorage.setItem('mutasiPage', mutasiCurrentPage);
+      renderMutasiPagination();
+      const card = document.getElementById('jejak-saldo-card');
+      if (card) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    function ubahUkuranHalamanMutasi(val) {
+      const parsed = parseInt(val, 10);
+      mutasiPageSize = (parsed === 100) ? 100 : 50;
+      mutasiCurrentPage = 1;
+      sessionStorage.setItem('mutasiPageSize', mutasiPageSize);
+      sessionStorage.setItem('mutasiPage', 1);
+      renderMutasiPagination();
+    }
+
   </script>
 </body>
 </html>
