@@ -563,41 +563,65 @@
     </div>
 
     <!-- Jejak Lengkap: Bertambah / Berkurang Karena Deposit, Withdraw, atau Profit/Loss Trade -->
-    <div class="card p-5 overflow-x-auto">
-      <h4 class="font-bold text-sm mb-1">Jejak Perubahan Saldo (Deposit, Withdraw & Trade)</h4>
-      <p class="text-xs text-gray-400 mb-4">Menunjukkan asal penambahan saldo (Deposit atau Profit Trade) dan pengurangan saldo (Withdraw atau Loss Trade)</p>
-      <table class="w-full text-left text-xs mono">
-        <thead>
-          <tr class="border-b border-gray-200 text-gray-400">
-            <th class="py-2">WAKTU</th>
-            <th class="py-2">SUMBER TRANSAKSI</th>
-            <th class="py-2">PENYEBAB PERUBAHAN SALDO</th>
-            <th class="py-2 text-right">PERUBAHAN</th>
-            <th class="py-2 text-right">SALDO SETELAHNYA</th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-gray-100">
-          {% for m in stats.mutasi_saldo_list %}
-          <tr>
-            <td class="py-3 whitespace-nowrap text-gray-500">{{ m.waktu }}</td>
-            <td class="py-3 font-bold">{{ m.sumber }}</td>
-            <td class="py-3">
-              <span class="px-2 py-0.5 rounded text-[11px] font-semibold {{ 'bg-[#E9F5F0] text-profit' if m.perubahan > 0 else ('bg-[#FCECE9] text-loss' if m.perubahan < 0 else 'bg-gray-100 text-gray-600') }}">
-                {{ m.efek_saldo }}
-              </span>
-            </td>
-            <td class="py-3 text-right font-bold {{ 'text-profit' if m.perubahan > 0 else ('text-loss' if m.perubahan < 0 else 'text-gray-500') }}">
-              {{ '+' if m.perubahan > 0 else ('-' if m.perubahan < 0 else '') }}${{ "{:,.2f}".format(m.perubahan|abs) }}
-            </td>
-            <td class="py-3 text-right font-bold">${{ "{:,.2f}".format(m.saldo_setelah) }}</td>
-          </tr>
-          {% else %}
-          <tr>
-            <td colspan="5" class="py-5 text-center text-gray-400">Belum ada perubahan saldo tercatat.</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+    <div id="jejak-saldo-card" class="card p-5">
+      <div class="flex flex-wrap justify-between items-start gap-3 mb-4">
+        <div>
+          <h4 class="font-bold text-sm mb-1">Jejak Perubahan Saldo (Deposit, Withdraw & Trade)</h4>
+          <p class="text-xs text-gray-400">Halaman 1 selalu transaksi terbaru · Halaman berikutnya (2, 3, 4...) transaksi lama</p>
+        </div>
+        <div class="flex items-center gap-2 text-xs mono">
+          <label for="mutasi-per-page" class="text-gray-500">Per halaman:</label>
+          <select id="mutasi-per-page" onchange="ubahUkuranHalamanMutasi(this.value)" class="px-2.5 py-1 rounded-lg border border-[#E5E2D7] bg-[#F7F6F0] font-semibold text-gray-700">
+            <option value="50" selected>50 / halaman</option>
+            <option value="100">100 / halaman</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap justify-between items-center gap-2 mb-3 text-xs mono">
+        <span id="mutasi-page-info" class="text-gray-500">Memuat data...</span>
+        <div id="mutasi-pagination-top" class="flex flex-wrap items-center gap-1"></div>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-xs mono">
+          <thead>
+            <tr class="border-b border-gray-200 text-gray-400">
+              <th class="py-2">WAKTU</th>
+              <th class="py-2">SUMBER TRANSAKSI</th>
+              <th class="py-2">PENYEBAB PERUBAHAN SALDO</th>
+              <th class="py-2 text-right">PERUBAHAN</th>
+              <th class="py-2 text-right">SALDO SETELAHNYA</th>
+            </tr>
+          </thead>
+          <tbody id="mutasi-tbody" class="divide-y divide-gray-100">
+            {% for m in stats.mutasi_saldo_list %}
+            <tr class="mutasi-row">
+              <td class="py-3 whitespace-nowrap text-gray-500">{{ m.waktu }}</td>
+              <td class="py-3 font-bold">{{ m.sumber }}</td>
+              <td class="py-3">
+                <span class="px-2 py-0.5 rounded text-[11px] font-semibold {{ 'bg-[#E9F5F0] text-profit' if m.perubahan > 0 else ('bg-[#FCECE9] text-loss' if m.perubahan < 0 else 'bg-gray-100 text-gray-600') }}">
+                  {{ m.efek_saldo }}
+                </span>
+              </td>
+              <td class="py-3 text-right font-bold {{ 'text-profit' if m.perubahan > 0 else ('text-loss' if m.perubahan < 0 else 'text-gray-500') }}">
+                {{ '+' if m.perubahan > 0 else ('-' if m.perubahan < 0 else '') }}${{ "{:,.2f}".format(m.perubahan|abs) }}
+              </td>
+              <td class="py-3 text-right font-bold">${{ "{:,.2f}".format(m.saldo_setelah) }}</td>
+            </tr>
+            {% else %}
+            <tr id="mutasi-empty-row">
+              <td colspan="5" class="py-5 text-center text-gray-400">Belum ada perubahan saldo tercatat.</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="flex flex-wrap justify-between items-center gap-2 mt-4 pt-3 border-t border-gray-100 text-xs mono">
+        <span id="mutasi-page-info-bottom" class="text-gray-500"></span>
+        <div id="mutasi-pagination-bottom" class="flex flex-wrap items-center gap-1"></div>
+      </div>
     </div>
   </div>
 
@@ -693,6 +717,24 @@
           pilihBulan(idx);
         }
       }
+      const savedPageSize = sessionStorage.getItem('mutasiPageSize');
+      if (savedPageSize) {
+        const parsedSize = parseInt(savedPageSize, 10);
+        if (parsedSize === 50 || parsedSize === 100) {
+          mutasiPageSize = parsedSize;
+          const sel = document.getElementById('mutasi-per-page');
+          if (sel) sel.value = String(mutasiPageSize);
+        }
+      }
+      const savedMutasiPage = sessionStorage.getItem('mutasiPage');
+      if (savedMutasiPage) {
+        const parsedPage = parseInt(savedMutasiPage, 10);
+        if (!isNaN(parsedPage) && parsedPage >= 1) {
+          mutasiCurrentPage = parsedPage;
+        }
+      }
+      renderMutasiPagination();
+
       const savedScroll = sessionStorage.getItem('scrollPos');
       if (savedScroll) {
         window.scrollTo(0, parseInt(savedScroll, 10));
@@ -788,6 +830,82 @@
       sessionStorage.setItem('scrollPos', window.scrollY);
       location.reload();
     }, 180000);
+
+    // Pagination Jejak Perubahan Saldo (default 50/halaman, bisa pilih 100/halaman; Hal 1 = terbaru, Hal 2+ = transaksi lama)
+    let mutasiCurrentPage = 1;
+    let mutasiPageSize = 50;
+
+    function renderMutasiPagination() {
+      const rows = Array.from(document.querySelectorAll('#mutasi-tbody tr.mutasi-row'));
+      const totalRows = rows.length;
+      const infoTop = document.getElementById('mutasi-page-info');
+      const infoBottom = document.getElementById('mutasi-page-info-bottom');
+      const navTop = document.getElementById('mutasi-pagination-top');
+      const navBottom = document.getElementById('mutasi-pagination-bottom');
+
+      if (!infoTop || !navTop) return;
+
+      if (totalRows === 0) {
+        infoTop.textContent = '0 transaksi';
+        if (infoBottom) infoBottom.textContent = '';
+        navTop.innerHTML = '';
+        if (navBottom) navBottom.innerHTML = '';
+        return;
+      }
+
+      const totalPages = Math.max(1, Math.ceil(totalRows / mutasiPageSize));
+      if (mutasiCurrentPage > totalPages) mutasiCurrentPage = totalPages;
+      if (mutasiCurrentPage < 1) mutasiCurrentPage = 1;
+
+      const startIdx = (mutasiCurrentPage - 1) * mutasiPageSize;
+      const endIdx = Math.min(startIdx + mutasiPageSize, totalRows);
+
+      rows.forEach((row, idx) => {
+        if (idx >= startIdx && idx < endIdx) {
+          row.classList.remove('hidden');
+        } else {
+          row.classList.add('hidden');
+        }
+      });
+
+      const statusText = `Halaman ${mutasiCurrentPage} dari ${totalPages} · Menampilkan ${startIdx + 1}–${endIdx} dari ${totalRows} transaksi`;
+      infoTop.textContent = statusText;
+      if (infoBottom) infoBottom.textContent = statusText;
+
+      let buttonsHtml = '';
+      buttonsHtml += `<button onclick="pindahHalamanMutasi(${mutasiCurrentPage - 1})" ${mutasiCurrentPage <= 1 ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg border border-[#E5E2D7] bg-white hover:bg-gray-100 disabled:opacity-40 font-bold">◀</button>`;
+
+      for (let p = 1; p <= totalPages; p++) {
+        if (p === mutasiCurrentPage) {
+          buttonsHtml += `<button onclick="pindahHalamanMutasi(${p})" class="px-2.5 py-1 rounded-lg border border-[#1E2022] bg-[#1E2022] text-white font-bold">${p}</button>`;
+        } else {
+          buttonsHtml += `<button onclick="pindahHalamanMutasi(${p})" class="px-2.5 py-1 rounded-lg border border-[#E5E2D7] bg-[#F7F6F0] hover:bg-gray-100 text-gray-700">${p}</button>`;
+        }
+      }
+
+      buttonsHtml += `<button onclick="pindahHalamanMutasi(${mutasiCurrentPage + 1})" ${mutasiCurrentPage >= totalPages ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg border border-[#E5E2D7] bg-white hover:bg-gray-100 disabled:opacity-40 font-bold">▶</button>`;
+
+      navTop.innerHTML = buttonsHtml;
+      if (navBottom) navBottom.innerHTML = buttonsHtml;
+    }
+
+    function pindahHalamanMutasi(page) {
+      mutasiCurrentPage = page;
+      sessionStorage.setItem('mutasiPage', mutasiCurrentPage);
+      renderMutasiPagination();
+      const card = document.getElementById('jejak-saldo-card');
+      if (card) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    function ubahUkuranHalamanMutasi(val) {
+      const parsed = parseInt(val, 10);
+      mutasiPageSize = (parsed === 100) ? 100 : 50;
+      mutasiCurrentPage = 1;
+      sessionStorage.setItem('mutasiPageSize', mutasiPageSize);
+      sessionStorage.setItem('mutasiPage', 1);
+      renderMutasiPagination();
+    }
+
   </script>
 </body>
 </html>
