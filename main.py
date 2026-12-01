@@ -150,8 +150,7 @@ def prompt_step(chat_id, state):
         markup = nav_keyboard(["Forex", "Komoditas", "Crypto", "Index", "Saham"], row_width=3, include_back=True)
         bot.send_message(
             chat_id,
-            f"📌 Arah: *{state['arah']}*
-Pilih kategori instrumen:",
+            f"📌 Arah: *{state['arah']}*\nPilih kategori instrumen:",
             parse_mode="Markdown",
             reply_markup=markup
         )
@@ -160,8 +159,7 @@ Pilih kategori instrumen:",
         markup = nav_keyboard(["MT5 Finex", "MT5 Exness", "MT5 HFM", "Broker Lain"], row_width=2, include_back=True)
         bot.send_message(
             chat_id,
-            f"📂 Kategori: *{state['kategori']}*
-🏦 Pilih Akun / Broker:",
+            f"📂 Kategori: *{state['kategori']}*\n🏦 Pilih Akun / Broker:",
             parse_mode="Markdown",
             reply_markup=markup
         )
@@ -182,8 +180,7 @@ Pilih kategori instrumen:",
         markup = nav_keyboard(["0.01", "0.02", "0.03", "0.05", "0.10", "0.20", "0.50", "1.00"], row_width=4, include_back=True)
         bot.send_message(
             chat_id,
-            f"📏 Pair: *{state['pair']}*
-Pilih atau ketik ukuran **Lot**:",
+            f"📏 Pair: *{state['pair']}*\nPilih atau ketik ukuran **Lot**:",
             parse_mode="Markdown",
             reply_markup=markup
         )
@@ -192,8 +189,7 @@ Pilih atau ketik ukuran **Lot**:",
         markup = nav_keyboard([], include_back=True)
         bot.send_message(
             chat_id,
-            f"🎯 Lot: *{state['lot']}*
-Ketik **Harga Entry** (contoh: `1.08540` atau `3635.49`):",
+            f"🎯 Lot: *{state['lot']}*\nKetik **Harga Entry** (contoh: `1.08540` atau `3635.49`):",
             parse_mode="Markdown",
             reply_markup=markup
         )
@@ -229,15 +225,10 @@ def cmd_start(message):
     user_states.pop(message.chat.id, None)
     now_str = datetime.now(WIB).strftime("%d-%m-%Y %H:%M WIB")
     pesan = (
-        f"👋 Selamat datang di *{NAMA_BRAND}*!
-"
-        f"🕒 Waktu Jakarta: `{now_str}`
-"
-        f"⚡ Mode: `Webhook (Hemat Kuota)`
-"
-        f"ID Akun Anda: `{message.chat.id}`
-
-"
+        f"👋 Selamat datang di *{NAMA_BRAND}*!\n"
+        f"🕒 Waktu Jakarta: `{now_str}`\n"
+        f"⚡ Mode: `Webhook (Hemat Kuota)`\n"
+        f"ID Akun Anda: `{message.chat.id}`\n\n"
         "Silakan pilih menu di bawah untuk mencatat transaksi atau melihat laporan:"
     )
     bot.send_message(message.chat.id, pesan, parse_mode="Markdown", reply_markup=main_menu())
@@ -303,26 +294,17 @@ def callback_select_trade(call):
     if trade["broker"] == "MT5 Finex":
         estimasi_komisi = round(float(trade["lot"]) * 1.0, 2)
         info_komisi = (
-            f"
-ℹ️ *Info Akun MT5 Finex ({trade['lot']} lot):*
-"
-            f"• Jika ketik angka biasa (misal `2.30`), sistem mencatat sesuai input.
-"
+            f"\nℹ️ *Info Akun MT5 Finex ({trade['lot']} lot):*\n"
+            f"• Jika ketik angka biasa (misal `2.30`), sistem mencatat sesuai input.\n"
             f"• Jika ingin otomatis dipotong komisi Finex (`-${estimasi_komisi:.2f}` untuk {trade['lot']} lot), "
-            f"tambahkan huruf `k` di belakang angka (contoh: `2.32k` → otomatis tercatat `+{2.32 - estimasi_komisi:.2f}`).
-"
+            f"tambahkan huruf `k` di belakang angka (contoh: `2.32k` → otomatis tercatat `+{2.32 - estimasi_komisi:.2f}`).\n"
         )
 
     pesan = (
-        f"💰 Masukkan hasil **Profit / Loss (dalam Dolar $)** untuk Trade #{trade_id} (*{trade['pair']}*):
-
-"
-        "• Profit bersih ketik angka positif, contoh: `2.30` atau `25.50`
-"
-        "• Loss ketik tanda minus, contoh: `-0.80` atau `-12.00`
-"
-        "• Impas (BE) ketik: `0`
-"
+        f"💰 Masukkan hasil **Profit / Loss (dalam Dolar $)** untuk Trade #{trade_id} (*{trade['pair']}*):\n\n"
+        "• Profit bersih ketik angka positif, contoh: `2.30` atau `25.50`\n"
+        "• Loss ketik tanda minus, contoh: `-0.80` atau `-12.00`\n"
+        "• Impas (BE) ketik: `0`\n"
         f"{info_komisi}"
     )
     bot.send_message(
@@ -387,8 +369,7 @@ def callback_delete_trade(call):
 
     stats = hitung_statistik()
     bot.edit_message_text(
-        f"✅ Transaksi *#{trade_id} ({trade['pair']} {trade['arah']} {trade['lot']} lot)* berhasil dihapus!
-"
+        f"✅ Transaksi *#{trade_id} ({trade['pair']} {trade['arah']} {trade['lot']} lot)* berhasil dihapus!\n"
         f"💵 Saldo Terbaru: *{format_usd(stats['saldo'])}*",
         call.message.chat.id,
         call.message.message_id,
@@ -404,10 +385,8 @@ def send_web_link(message):
     markup = types.InlineKeyboardMarkup()
     markup.add(types.InlineKeyboardButton("🚀 Buka Dashboard Jurnal Trading", url=web_url))
     pesan = (
-        f"🌐 *DASHBOARD WEB {NAMA_BRAND}*
-"
-        f"Klik tombol di bawah atau tautan berikut untuk membuka jurnal Anda:
-"
+        f"🌐 *DASHBOARD WEB {NAMA_BRAND}*\n"
+        f"Klik tombol di bawah atau tautan berikut untuk membuka jurnal Anda:\n"
         f"{web_url}"
     )
     bot.send_message(message.chat.id, pesan, parse_mode="Markdown", reply_markup=markup)
@@ -438,24 +417,15 @@ def send_summary(message):
     stats = hitung_statistik()
     web_url = f"https://{RAILWAY_DOMAIN}/" if RAILWAY_DOMAIN else DEFAULT_WEB_URL
     teks = (
-        f"📊 *RINGKASAN {NAMA_BRAND}*
-"
-        f"━━━━━━━━━━━━━━━━━━━━
-"
-        f"💵 *Saldo Saat Ini:* {format_usd(stats['saldo'])}
-"
-        f"🎯 *Target Saldo:* {format_usd(stats['target'])} ({stats['progres_target']}%)
-"
-        f"📈 *Profit Bersih:* {format_usd(stats['net_pnl'])}
-"
-        f"🏆 *Win Rate:* {stats['win_rate']}% ({stats['win_count']}W / {stats['loss_count']}L / {stats['be_count']}BE)
-"
-        f"⚖️ *Profit Factor:* {stats['profit_factor']}
-"
-        f"🔥 *Streak Disiplin:* {stats['win_streak']}x Menang Beruntun
-"
-        f"━━━━━━━━━━━━━━━━━━━━
-"
+        f"📊 *RINGKASAN {NAMA_BRAND}*\n"
+        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"💵 *Saldo Saat Ini:* {format_usd(stats['saldo'])}\n"
+        f"🎯 *Target Saldo:* {format_usd(stats['target'])} ({stats['progres_target']}%)\n"
+        f"📈 *Profit Bersih:* {format_usd(stats['net_pnl'])}\n"
+        f"🏆 *Win Rate:* {stats['win_rate']}% ({stats['win_count']}W / {stats['loss_count']}L / {stats['be_count']}BE)\n"
+        f"⚖️ *Profit Factor:* {stats['profit_factor']}\n"
+        f"🔥 *Streak Disiplin:* {stats['win_streak']}x Menang Beruntun\n"
+        f"━━━━━━━━━━━━━━━━━━━━\n"
         f"🌐 *Web:* {web_url}"
     )
     bot.send_message(message.chat.id, teks, parse_mode="Markdown", reply_markup=main_menu())
@@ -546,19 +516,12 @@ def handle_steps(message):
 
         user_states.pop(chat_id, None)
         pesan = (
-            f"✅ *POSISI TERCATAT (OPEN)*
-"
-            f"• Instrumen: *{state['pair']}* ({state['kategori']})
-"
-            f"• Akun: {state['broker']}
-"
-            f"• Arah: *{state['arah']}* | Lot: *{state['lot']}*
-"
-            f"• Entry: `{text}` | Sesi: *{sesi}*
-"
-            f"• Waktu: `{waktu_str} WIB`
-
-"
+            f"✅ *POSISI TERCATAT (OPEN)*\n"
+            f"• Instrumen: *{state['pair']}* ({state['kategori']})\n"
+            f"• Akun: {state['broker']}\n"
+            f"• Arah: *{state['arah']}* | Lot: *{state['lot']}*\n"
+            f"• Entry: `{text}` | Sesi: *{sesi}*\n"
+            f"• Waktu: `{waktu_str} WIB`\n\n"
             "Klik *✅ Update Hasil Trade* jika posisi sudah ditutup."
         )
         bot.send_message(chat_id, pesan, parse_mode="Markdown", reply_markup=main_menu())
@@ -579,8 +542,7 @@ def handle_steps(message):
                 lot_trade = float(state.get("lot", 0))
                 komisi_val = round(lot_trade * 1.0, 2)  # $1.00 per 1.00 lot ($0.01 per 0.01 lot)
                 pnl = round(pnl - komisi_val, 2)
-                catatan_komisi = f"
-• Potongan Komisi Finex: `-{format_usd(komisi_val)}`"
+                catatan_komisi = f"\n• Potongan Komisi Finex: `-{format_usd(komisi_val)}`"
 
             hasil = "WIN" if pnl > 0 else ("LOSS" if pnl < 0 else "BE")
             now_wib = datetime.now(WIB).strftime("%Y-%m-%d %H:%M:%S")
@@ -596,15 +558,10 @@ def handle_steps(message):
             stats = hitung_statistik()
             ikon = "🟢 PROFIT" if pnl > 0 else ("🔴 LOSS" if pnl < 0 else "⚪ IMPAS (BE)")
             pesan = (
-                f"🏁 *TRADE #{state['trade_id']} SELESAI*
-"
-                f"• Hasil Bersih: *{ikon}* ({format_usd(pnl)}){catatan_komisi}
-"
-                f"• Saldo Terbaru: *{format_usd(stats['saldo'])}*
-"
-                f"• Progres Target: *{stats['progres_target']}%*
-
-"
+                f"🏁 *TRADE #{state['trade_id']} SELESAI*\n"
+                f"• Hasil Bersih: *{ikon}* ({format_usd(pnl)}){catatan_komisi}\n"
+                f"• Saldo Terbaru: *{format_usd(stats['saldo'])}*\n"
+                f"• Progres Target: *{stats['progres_target']}%*\n\n"
                 "Grafik Web Dashboard telah diperbarui otomatis!"
             )
             bot.send_message(chat_id, pesan, parse_mode="Markdown", reply_markup=main_menu())
@@ -633,10 +590,8 @@ def handle_steps(message):
             user_states.pop(chat_id, None)
             stats = hitung_statistik()
             pesan = (
-                f"✅ *{state['tipe_kas']} BERHASIL DICATAT*
-"
-                f"• Nominal: *{format_usd(nom)}*
-"
+                f"✅ *{state['tipe_kas']} BERHASIL DICATAT*\n"
+                f"• Nominal: *{format_usd(nom)}*\n"
                 f"• Saldo Terkini: *{format_usd(stats['saldo'])}*"
             )
             bot.send_message(chat_id, pesan, parse_mode="Markdown", reply_markup=main_menu())
