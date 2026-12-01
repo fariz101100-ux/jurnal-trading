@@ -98,6 +98,12 @@ def init_db():
         )
     """)
     c.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('target_saldo', ?)", (str(TARGET_SALDO_AWAL),))
+    trade_cols = [row[1] for row in c.execute("PRAGMA table_info(trades)").fetchall()]
+    if "catatan" not in trade_cols:
+        c.execute("ALTER TABLE trades ADD COLUMN catatan TEXT DEFAULT ''")
+    kas_cols = [row[1] for row in c.execute("PRAGMA table_info(kas)").fetchall()]
+    if "catatan" not in kas_cols:
+        c.execute("ALTER TABLE kas ADD COLUMN catatan TEXT DEFAULT ''")
     conn.commit()
     conn.close()
 
@@ -138,7 +144,8 @@ def main_menu():
         types.KeyboardButton("📅 Rekap Bulanan & Tahunan"),
         types.KeyboardButton("🌐 Buka Link Web"),
         types.KeyboardButton("🗑️ Hapus Riwayat (3 Terakhir)"),
-        types.KeyboardButton("🎯 Ubah Target Saldo")
+        types.KeyboardButton("🎯 Ubah Target Saldo"),
+        types.KeyboardButton("📥 Ekspor CSV")
     )
     return markup
 
@@ -214,11 +221,29 @@ def prompt_step(chat_id, state):
         markup = nav_keyboard(["📥 Deposit", "📤 Withdraw"], row_width=2, include_back=True)
         bot.send_message(chat_id, "Pilih jenis transaksi dana ($):", reply_markup=markup)
 
+    elif step == "input_catatan_trade":
+        markup = nav_keyboard(["Setup Valid", "Scalping Cepat", "News / Volatil", "Lewati"], row_width=2, include_back=True)
+        bot.send_message(
+            chat_id,
+            f"📝 Entry: `{state['entry_price']}`\nPilih atau ketik **Catatan / Setup Trade** (atau klik *Lewati*):",
+            parse_mode="Markdown",
+            reply_markup=markup
+        )
+
     elif step == "input_nominal_kas":
         markup = nav_keyboard([], include_back=True)
         bot.send_message(
             chat_id,
             f"Masukkan nominal **{state['tipe_kas']}** dalam Dolar ($) (contoh: `100` atau `250.50`):",
+            parse_mode="Markdown",
+            reply_markup=markup
+        )
+
+    elif step == "input_catatan_kas":
+        markup = nav_keyboard(["Modal Awal", "Tambah Margin", "Ambil Profit", "Lewati"], row_width=2, include_back=True)
+        bot.send_message(
+            chat_id,
+            f"📝 Nominal {state['tipe_kas']}: *{format_usd(state['nominal_kas'])}*\nPilih atau ketik **Catatan Kas** (atau klik *Lewati*):",
             parse_mode="Markdown",
             reply_markup=markup
         )
@@ -451,6 +476,20 @@ def start_kas(message):
     prompt_step(message.chat.id, state)
 
 
+@bot.message_handler(func=lambda m: m.text == "📥 Ekspor CSV")
+def send_csv_export(message):
+    if not is_authorized(message):
+        return
+    web_url = f"https://{RAILWAY_DOMAIN}" if RAILWAY_DOMAIN else DEFAULT_WEB_URL.rstrip("/")
+    pesan = (
+        f"📥 *EKSPOR BACKUP DATA CSV — {NAMA_BRAND}*\n"
+        f"Unduh riwayat data Anda melalui tautan berikut:\n"
+        f"• Riwayat Trade: `{web_url}/export/trades.csv`\n"
+        f"• Mutasi Kas & Saldo: `{web_url}/export/mutasi.csv`"
+    )
+    bot.send_message(message.chat.id, pesan, parse_mode="Markdown", reply_markup=main_menu())
+
+
 @bot.message_handler(func=lambda m: m.text == "🎯 Ubah Target Saldo")
 def start_target(message):
     if not is_authorized(message):
@@ -508,9 +547,11 @@ def handle_steps(message):
             "input_pair": "pilih_broker",
             "input_lot": "input_pair",
             "input_entry": "input_lot",
+            "input_catatan_trade": "input_entry",
             "input_pnl": None,
             "pilih_kas": None,
             "input_nominal_kas": "pilih_kas",
+            "input_catatan_kas": "input_nominal_kas",
             "input_target": None
         }
         prev_step = prev_map.get(step)
@@ -553,24 +594,31 @@ def handle_steps(message):
             bot.send_message(chat_id, "⚠️ Format lot salah. Masukkan angka lebih dari 0 seperti `0.01`:")
 
     elif step == "input_entry":
+        state["entry_price"] = text
+        state["step"] = "input_catatan_trade"
+        prompt_step(chat_id, state)
+
+    elif step == "input_catatan_trade":
+        catatan_trade = "" if text.lower() == "lewati" else text
         now_wib = datetime.now(WIB)
         sesi = deteksi_sesi(now_wib)
         waktu_str = now_wib.strftime("%Y-%m-%d %H:%M:%S")
         conn = get_db()
         conn.execute("""
-            INSERT INTO trades (kategori, broker, pair, arah, lot, entry_price, status, waktu_open, sesi)
-            VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?)
-        """, (state["kategori"], state["broker"], state["pair"], state["arah"], state["lot"], text, waktu_str, sesi))
+            INSERT INTO trades (kategori, broker, pair, arah, lot, entry_price, status, waktu_open, sesi, catatan)
+            VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?)
+        """, (state["kategori"], state["broker"], state["pair"], state["arah"], state["lot"], state["entry_price"], waktu_str, sesi, catatan_trade))
         conn.commit()
         conn.close()
 
         user_states.pop(chat_id, None)
+        cat_line = f"\n• Catatan: _{catatan_trade}_" if catatan_trade else ""
         pesan = (
             f"✅ *POSISI TERCATAT (OPEN)*\n"
             f"• Instrumen: *{state['pair']}* ({state['kategori']})\n"
             f"• Akun: {state['broker']}\n"
             f"• Arah: *{state['arah']}* | Lot: *{state['lot']}*\n"
-            f"• Entry: `{text}` | Sesi: *{sesi}*\n"
+            f"• Entry: `{state['entry_price']}` | Sesi: *{sesi}*{cat_line}\n"
             f"• Waktu: `{waktu_str} WIB`\n\n"
             "Klik *✅ Update Hasil Trade* jika posisi sudah ditutup."
         )
@@ -631,22 +679,33 @@ def handle_steps(message):
             nom = abs(float(text.replace("$", "").replace(",", ".")))
             if state["tipe_kas"] == "WITHDRAW":
                 nom = -nom
-            now_wib = datetime.now(WIB).strftime("%Y-%m-%d %H:%M:%S")
-            conn = get_db()
-            conn.execute("INSERT INTO kas (tipe, nominal, waktu) VALUES (?, ?, ?)", (state["tipe_kas"], nom, now_wib))
-            conn.commit()
-            conn.close()
-
-            user_states.pop(chat_id, None)
-            stats = hitung_statistik()
-            pesan = (
-                f"✅ *{state['tipe_kas']} BERHASIL DICATAT*\n"
-                f"• Nominal: *{format_usd(nom)}*\n"
-                f"• Saldo Terkini: *{format_usd(stats['saldo'])}*"
-            )
-            bot.send_message(chat_id, pesan, parse_mode="Markdown", reply_markup=main_menu())
+            state["nominal_kas"] = nom
+            state["step"] = "input_catatan_kas"
+            prompt_step(chat_id, state)
         except ValueError:
             bot.send_message(chat_id, "⚠️ Masukkan angka Dolar yang valid:")
+
+    elif step == "input_catatan_kas":
+        nom = state["nominal_kas"]
+        if text.lower() == "lewati":
+            catatan_kas = "Setoran Modal / Deposit" if state["tipe_kas"] == "DEPOSIT" else "Penarikan Dana / Withdraw"
+        else:
+            catatan_kas = text
+        now_wib = datetime.now(WIB).strftime("%Y-%m-%d %H:%M:%S")
+        conn = get_db()
+        conn.execute("INSERT INTO kas (tipe, nominal, waktu, catatan) VALUES (?, ?, ?, ?)", (state["tipe_kas"], nom, now_wib, catatan_kas))
+        conn.commit()
+        conn.close()
+
+        user_states.pop(chat_id, None)
+        stats = hitung_statistik()
+        pesan = (
+            f"✅ *{state['tipe_kas']} BERHASIL DICATAT*\n"
+            f"• Nominal: *{format_usd(nom)}*\n"
+            f"• Catatan: _{catatan_kas}_\n"
+            f"• Saldo Terkini: *{format_usd(stats['saldo'])}*"
+        )
+        bot.send_message(chat_id, pesan, parse_mode="Markdown", reply_markup=main_menu())
 
     elif step == "input_target":
         try:
@@ -811,7 +870,8 @@ def hitung_statistik():
             "lot": t["lot"],
             "entry_price": t["entry_price"],
             "hasil": t["hasil"],
-            "pnl": pnl_val
+            "pnl": pnl_val,
+            "catatan": t["catatan"] if "catatan" in t.keys() and t["catatan"] else "-"
         })
 
         if yr not in yearly_groups:
@@ -886,12 +946,71 @@ def hitung_statistik():
 
     progres_target = round((saldo / target * 100), 2) if target > 0 else 0
 
+    # Riwayat mutasi Deposit / Withdraw khusus
+    kas_history_list = []
+    for k in reversed(kas_list):
+        tipe_k = (k["tipe"] or "DEPOSIT").upper()
+        nom_k = float(k["nominal"] or 0.0)
+        cat_k = k["catatan"] if "catatan" in k.keys() and k["catatan"] else (
+            "Setoran Modal / Deposit" if nom_k >= 0 else "Penarikan Dana / Withdraw"
+        )
+        kas_history_list.append({
+            "id": k["id"],
+            "tipe": tipe_k,
+            "nominal": round(nom_k, 2),
+            "waktu": k["waktu"] or "-",
+            "catatan": cat_k,
+            "arah_saldo": "BERTAMBAH (DEPOSIT)" if nom_k >= 0 else "BERKURANG (WITHDRAW)"
+        })
+
+    # Riwayat lengkap perubahan saldo (Deposit, Withdraw, Profit/Loss Trade)
+    mutasi_events = []
+    for k in kas_list:
+        nom_k = float(k["nominal"] or 0.0)
+        is_dep = nom_k >= 0
+        mutasi_events.append({
+            "waktu": k["waktu"] or "0000-00-00 00:00:00",
+            "jenis": "DEPOSIT" if is_dep else "WITHDRAW",
+            "sumber": "Deposit Dana" if is_dep else "Withdraw / Penarikan Dana",
+            "perubahan": round(nom_k, 2),
+            "efek_saldo": "BERTAMBAH (Karena Deposit)" if is_dep else "BERKURANG (Karena Withdraw)"
+        })
+
+    for t in trades:
+        pnl_t = float(t["pnl"] or 0.0)
+        if pnl_t > 0:
+            efek = "BERTAMBAH (Karena Profit Trade)"
+        elif pnl_t < 0:
+            efek = "BERKURANG (Karena Loss Trade)"
+        else:
+            efek = "TETAP (Impas / BE)"
+        mutasi_events.append({
+            "waktu": t["waktu_close"] or t["waktu_open"] or "0000-00-00 00:00:00",
+            "jenis": f"TRADE ({t['pair']})",
+            "sumber": f"#{t['id']} {t['pair']} {t['arah']} ({t['broker'] or '-'})",
+            "perubahan": round(pnl_t, 2),
+            "efek_saldo": efek
+        })
+
+    mutasi_events.sort(key=lambda x: x["waktu"])
+    running_bal = 0.0
+    for ev in mutasi_events:
+        running_bal = round(running_bal + ev["perubahan"], 2)
+        ev["saldo_setelah"] = running_bal
+
+    mutasi_saldo_list = list(reversed(mutasi_events))
+
+    total_deposit = round(sum(float(k["nominal"] or 0.0) for k in kas_list if float(k["nominal"] or 0.0) > 0), 2)
+    total_withdraw = round(abs(sum(float(k["nominal"] or 0.0) for k in kas_list if float(k["nominal"] or 0.0) < 0)), 2)
+
     return {
         "brand": NAMA_BRAND,
         "gaya": GAYA_TRADING,
         "tanggal_hari_ini": datetime.now(WIB).strftime("%A, %d %b %Y - %H:%M WIB").upper(),
         "saldo": saldo,
         "total_kas": total_kas,
+        "total_deposit": total_deposit,
+        "total_withdraw": total_withdraw,
         "target": target,
         "progres_target": min(progres_target, 100),
         "progres_target_raw": progres_target,
@@ -929,7 +1048,9 @@ def hitung_statistik():
         "jam_map": dict(sorted(jam_map.items())),
         "harian_list": harian_list,
         "monthly_trades_list": monthly_trades_list,
-        "yearly_summary_list": yearly_summary_list
+        "yearly_summary_list": yearly_summary_list,
+        "kas_history_list": kas_history_list,
+        "mutasi_saldo_list": mutasi_saldo_list
     }
 
 
@@ -942,6 +1063,35 @@ def index():
 @app.route("/api/stats")
 def api_stats():
     return jsonify(hitung_statistik())
+
+
+@app.route("/export/trades.csv")
+def export_trades_csv():
+    import csv, io
+    from flask import Response
+    conn = get_db()
+    rows = conn.execute("SELECT * FROM trades ORDER BY id DESC").fetchall()
+    conn.close()
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["id", "kategori", "broker", "pair", "arah", "lot", "entry_price", "status", "hasil", "pnl", "waktu_open", "waktu_close", "sesi", "catatan"])
+    for r in rows:
+        cat_val = r["catatan"] if "catatan" in r.keys() else ""
+        writer.writerow([r["id"], r["kategori"], r["broker"], r["pair"], r["arah"], r["lot"], r["entry_price"], r["status"], r["hasil"], r["pnl"], r["waktu_open"], r["waktu_close"], r["sesi"], cat_val])
+    return Response(output.getvalue(), mimetype="text/csv", headers={"Content-Disposition": "attachment; filename=riwayat_trades.csv"})
+
+
+@app.route("/export/mutasi.csv")
+def export_mutasi_csv():
+    import csv, io
+    from flask import Response
+    stats = hitung_statistik()
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["waktu", "sumber_transaksi", "penyebab_perubahan_saldo", "perubahan_usd", "saldo_setelahnya_usd"])
+    for m in stats["mutasi_saldo_list"]:
+        writer.writerow([m["waktu"], m["sumber"], m["efek_saldo"], m["perubahan"], m["saldo_setelah"]])
+    return Response(output.getvalue(), mimetype="text/csv", headers={"Content-Disposition": "attachment; filename=jejak_perubahan_saldo.csv"})
 
 
 # ==============================================================================
