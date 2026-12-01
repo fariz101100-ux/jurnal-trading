@@ -81,7 +81,7 @@
       </div>
     </div>
 
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
       <div class="card p-5">
         <p class="text-xs uppercase tracking-wider text-gray-400 font-semibold">Saldo Akun</p>
         <h2 class="text-3xl font-extrabold mono mt-1">${{ "{:,.2f}".format(stats.saldo) }}</h2>
@@ -239,6 +239,28 @@
           {% endfor %}
         </div>
       </div>
+
+      <div class="card p-5">
+        <h4 class="font-bold text-sm mb-1">Hasil per Jam (WIB)</h4>
+        <p class="text-xs text-gray-400 mb-4">Jam scalping paling produktif vs rawan loss</p>
+        <div class="space-y-2 max-h-60 overflow-y-auto pr-1">
+          {% for jam, nilai in stats.jam_map.items() %}
+          <div class="flex items-center justify-between text-xs mono">
+            <span class="font-bold w-14">{{ jam }}</span>
+            <div class="flex-1 mx-2 bg-gray-100 h-2 rounded-full overflow-hidden">
+              {% if nilai != 0 %}
+              <div class="{{ 'bg-profit' if nilai > 0 else 'bg-loss' }} h-full" style="width: 65%"></div>
+              {% endif %}
+            </div>
+            <span class="font-bold {{ 'text-profit' if nilai > 0 else ('text-loss' if nilai < 0 else 'text-gray-400') }}">
+              {{ '+' if nilai > 0 else ('-' if nilai < 0 else '') }}${{ "{:,.2f}".format(nilai|abs) }}
+            </span>
+          </div>
+          {% else %}
+          <p class="text-xs text-gray-400">Belum ada data jam.</p>
+          {% endfor %}
+        </div>
+      </div>
     </div>
 
     <div class="card p-5 overflow-x-auto">
@@ -379,6 +401,7 @@
                 <th class="py-2 text-center">LOT</th>
                 <th class="py-2 text-right">ENTRY</th>
                 <th class="py-2 text-center">BROKER</th>
+                <th class="py-2">CATATAN</th>
                 <th class="py-2 text-right">HASIL ($)</th>
               </tr>
             </thead>
@@ -396,13 +419,14 @@
                 <td class="py-3 text-center font-semibold">{{ "%.2f"|format(t.lot) }}</td>
                 <td class="py-3 text-right">{{ t.entry_price }}</td>
                 <td class="py-3 text-center text-gray-500">{{ t.broker }}</td>
+                <td class="py-3 text-gray-500 max-w-[160px] truncate" title="{{ t.catatan }}">{{ t.catatan }}</td>
                 <td class="py-3 text-right font-bold {{ 'text-profit' if t.pnl > 0 else ('text-loss' if t.pnl < 0 else 'text-gray-500') }}">
                   {{ '+' if t.pnl > 0 else ('-' if t.pnl < 0 else '') }}${{ "{:,.2f}".format(t.pnl|abs) }}
                 </td>
               </tr>
               {% else %}
               <tr>
-                <td colspan="8" class="py-6 text-center text-gray-400">
+                <td colspan="9" class="py-6 text-center text-gray-400">
                   Belum ada transaksi selesai di bulan {{ m.label }}. Geser ke kanan (▶) atau pilih bulan sebelumnya di atas.
                 </td>
               </tr>
@@ -569,12 +593,20 @@
           <h4 class="font-bold text-sm mb-1">Jejak Perubahan Saldo (Deposit, Withdraw & Trade)</h4>
           <p class="text-xs text-gray-400">Halaman 1 selalu transaksi terbaru · Halaman berikutnya (2, 3, 4...) transaksi lama</p>
         </div>
-        <div class="flex items-center gap-2 text-xs mono">
-          <label for="mutasi-per-page" class="text-gray-500">Per halaman:</label>
+        <div class="flex flex-wrap items-center gap-2 text-xs mono">
+          <select id="mutasi-filter-jenis" onchange="filterMutasi()" class="px-2.5 py-1 rounded-lg border border-[#E5E2D7] bg-[#F7F6F0] font-semibold text-gray-700">
+            <option value="ALL">Semua Mutasi</option>
+            <option value="DEPOSIT">Deposit</option>
+            <option value="WITHDRAW">Withdraw</option>
+            <option value="PROFIT">Profit Trade</option>
+            <option value="LOSS">Loss Trade</option>
+          </select>
           <select id="mutasi-per-page" onchange="ubahUkuranHalamanMutasi(this.value)" class="px-2.5 py-1 rounded-lg border border-[#E5E2D7] bg-[#F7F6F0] font-semibold text-gray-700">
             <option value="50" selected>50 / halaman</option>
             <option value="100">100 / halaman</option>
           </select>
+          <a href="/export/mutasi.csv" class="px-2.5 py-1 rounded-lg border border-[#E5E2D7] bg-white hover:bg-gray-100 font-semibold text-gray-700 transition">CSV Mutasi</a>
+          <a href="/export/trades.csv" class="px-2.5 py-1 rounded-lg border border-[#E5E2D7] bg-white hover:bg-gray-100 font-semibold text-gray-700 transition">CSV Trade</a>
         </div>
       </div>
 
@@ -596,7 +628,7 @@
           </thead>
           <tbody id="mutasi-tbody" class="divide-y divide-gray-100">
             {% for m in stats.mutasi_saldo_list %}
-            <tr class="mutasi-row">
+            <tr class="mutasi-row" data-perubahan="{{ m.perubahan }}" data-efek="{{ m.efek_saldo }}">
               <td class="py-3 whitespace-nowrap text-gray-500">{{ m.waktu }}</td>
               <td class="py-3 font-bold">{{ m.sumber }}</td>
               <td class="py-3">
@@ -835,8 +867,30 @@
     let mutasiCurrentPage = 1;
     let mutasiPageSize = 50;
 
+    let mutasiFilterJenis = 'ALL';
+
+    function cocokFilterMutasi(row) {
+      if (mutasiFilterJenis === 'ALL') return true;
+      const efek = (row.dataset.efek || '').toUpperCase();
+      const ubah = parseFloat(row.dataset.perubahan || '0');
+      if (mutasiFilterJenis === 'DEPOSIT') return efek.includes('DEPOSIT');
+      if (mutasiFilterJenis === 'WITHDRAW') return efek.includes('WITHDRAW');
+      if (mutasiFilterJenis === 'PROFIT') return efek.includes('PROFIT') || (ubah > 0 && !efek.includes('DEPOSIT'));
+      if (mutasiFilterJenis === 'LOSS') return efek.includes('LOSS') || (ubah < 0 && !efek.includes('WITHDRAW'));
+      return true;
+    }
+
+    function filterMutasi() {
+      const sel = document.getElementById('mutasi-filter-jenis');
+      mutasiFilterJenis = sel ? sel.value : 'ALL';
+      mutasiCurrentPage = 1;
+      renderMutasiPagination();
+    }
+
     function renderMutasiPagination() {
-      const rows = Array.from(document.querySelectorAll('#mutasi-tbody tr.mutasi-row'));
+      const allRows = Array.from(document.querySelectorAll('#mutasi-tbody tr.mutasi-row'));
+      allRows.forEach(r => r.classList.add('hidden'));
+      const rows = allRows.filter(cocokFilterMutasi);
       const totalRows = rows.length;
       const infoTop = document.getElementById('mutasi-page-info');
       const infoBottom = document.getElementById('mutasi-page-info-bottom');
