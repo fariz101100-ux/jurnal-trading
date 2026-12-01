@@ -42,6 +42,21 @@ PAIR_BY_KATEGORI = {
     "Saham": ["AAPL", "TSLA", "NVDA", "MSFT", "AMZN", "META", "GOOGL"]
 }
 
+NAMA_BULAN_ID = {
+    "01": "Januari", "02": "Februari", "03": "Maret", "04": "April",
+    "05": "Mei", "06": "Juni", "07": "Juli", "08": "Agustus",
+    "09": "September", "10": "Oktober", "11": "November", "12": "Desember"
+}
+
+
+def format_nama_bulan(ym_str):
+    # ym_str format: "YYYY-MM"
+    try:
+        tahun, bln = ym_str.split("-")
+        return f"{NAMA_BULAN_ID.get(bln, bln)} {tahun}"
+    except Exception:
+        return ym_str
+
 
 # ==============================================================================
 # 2. DATABASE SQLITE (OTOMATIS DIBUAT SAAT PERTAMA JALAN)
@@ -120,6 +135,7 @@ def main_menu():
         types.KeyboardButton("✅ Update Hasil Trade"),
         types.KeyboardButton("💳 Deposit / Withdraw"),
         types.KeyboardButton("📊 Laporan Harian & Web"),
+        types.KeyboardButton("📅 Rekap Bulanan & Tahunan"),
         types.KeyboardButton("🌐 Buka Link Web"),
         types.KeyboardButton("🗑️ Hapus Riwayat (3 Terakhir)"),
         types.KeyboardButton("🎯 Ubah Target Saldo")
@@ -375,6 +391,40 @@ def callback_delete_trade(call):
         call.message.message_id,
         parse_mode="Markdown"
     )
+
+
+@bot.message_handler(func=lambda m: m.text == "📅 Rekap Bulanan & Tahunan")
+def send_monthly_and_yearly_report(message):
+    if not is_authorized(message):
+        return
+    stats = hitung_statistik()
+    web_url = f"https://{RAILWAY_DOMAIN}/" if RAILWAY_DOMAIN else DEFAULT_WEB_URL
+
+    baris_bulan = []
+    for m_item in stats["monthly_trades_list"]:
+        tanda_bln = " (Bulan Ini)" if m_item["is_current"] else ""
+        baris_bulan.append(
+            f"• *{m_item['label']}{tanda_bln}:* `{format_usd(m_item['total_pnl'])}` ({m_item['total_count']} trade, {m_item['win_count']}W)"
+        )
+
+    baris_tahun = []
+    for y_item in stats["yearly_summary_list"]:
+        baris_tahun.append(
+            f"• *Tahun {y_item['tahun']}:* `{format_usd(y_item['total_pnl'])}` ({y_item['total_count']} trade, WR {y_item['win_rate']}%)"
+        )
+
+    teks = (
+        f"📅 *REKAP BULANAN & TAHUNAN — {NAMA_BRAND}*\n"
+        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"📌 *Riwayat Per Bulan (Data Aman Tersimpan):*\n"
+        + ("\n".join(baris_bulan) if baris_bulan else "• Belum ada data bulanan.")
+        + "\n\n"
+        f"📆 *Ringkasan Tahunan:*\n"
+        + ("\n".join(baris_tahun) if baris_tahun else "• Belum ada data tahunan.")
+        + "\n━━━━━━━━━━━━━━━━━━━━\n"
+        f"🌐 *Dashboard Web:* {web_url}"
+    )
+    bot.send_message(message.chat.id, teks, parse_mode="Markdown", reply_markup=main_menu())
 
 
 @bot.message_handler(func=lambda m: m.text == "🌐 Buka Link Web")
@@ -721,10 +771,37 @@ def hitung_statistik():
     hari_terbaik = max(harian_list, key=lambda x: x["pnl"]) if harian_list else {"tanggal": "-", "pnl": 0.0}
     hari_terburuk = min(harian_list, key=lambda x: x["pnl"]) if harian_list else {"tanggal": "-", "pnl": 0.0}
 
-    # Daftar riwayat per transaksi (terbaru di atas)
-    trades_list = []
+    # Pengelompokan riwayat per transaksi berdasarkan bulan (YYYY-MM) & rekap tahunan
+    current_ym = datetime.now(WIB).strftime("%Y-%m")
+    current_year = datetime.now(WIB).strftime("%Y")
+    monthly_groups = {}
+    yearly_groups = {}
+
     for t in reversed(trades):
-        trades_list.append({
+        ym = t["waktu_close"][:7]     # Contoh: "2026-12"
+        yr = t["waktu_close"][:4]     # Contoh: "2026"
+        pnl_val = round(t["pnl"], 2)
+
+        if ym not in monthly_groups:
+            monthly_groups[ym] = {
+                "ym": ym,
+                "tahun": yr,
+                "label": format_nama_bulan(ym),
+                "is_current": (ym == current_ym),
+                "total_pnl": 0.0,
+                "win_count": 0,
+                "loss_count": 0,
+                "total_count": 0,
+                "trades": []
+            }
+        monthly_groups[ym]["total_pnl"] = round(monthly_groups[ym]["total_pnl"] + pnl_val, 2)
+        monthly_groups[ym]["total_count"] += 1
+        if pnl_val > 0:
+            monthly_groups[ym]["win_count"] += 1
+        elif pnl_val < 0:
+            monthly_groups[ym]["loss_count"] += 1
+
+        monthly_groups[ym]["trades"].append({
             "id": t["id"],
             "waktu_close": t["waktu_close"],
             "pair": t["pair"],
@@ -734,8 +811,71 @@ def hitung_statistik():
             "lot": t["lot"],
             "entry_price": t["entry_price"],
             "hasil": t["hasil"],
-            "pnl": round(t["pnl"], 2)
+            "pnl": pnl_val
         })
+
+        if yr not in yearly_groups:
+            yearly_groups[yr] = {
+                "tahun": yr,
+                "total_pnl": 0.0,
+                "win_count": 0,
+                "loss_count": 0,
+                "total_count": 0,
+                "months": set()
+            }
+        yearly_groups[yr]["total_pnl"] = round(yearly_groups[yr]["total_pnl"] + pnl_val, 2)
+        yearly_groups[yr]["total_count"] += 1
+        yearly_groups[yr]["months"].add(ym)
+        if pnl_val > 0:
+            yearly_groups[yr]["win_count"] += 1
+        elif pnl_val < 0:
+            yearly_groups[yr]["loss_count"] += 1
+
+    # Pastikan bulan berjalan selalu muncul (meski masih 0 transaksi di awal bulan baru)
+    if current_ym not in monthly_groups:
+        monthly_groups[current_ym] = {
+            "ym": current_ym,
+            "tahun": current_year,
+            "label": format_nama_bulan(current_ym),
+            "is_current": True,
+            "total_pnl": 0.0,
+            "win_count": 0,
+            "loss_count": 0,
+            "total_count": 0,
+            "trades": []
+        }
+
+    if current_year not in yearly_groups:
+        yearly_groups[current_year] = {
+            "tahun": current_year,
+            "total_pnl": 0.0,
+            "win_count": 0,
+            "loss_count": 0,
+            "total_count": 0,
+            "months": {current_ym}
+        }
+
+    # Hitung win rate per bulan & per tahun
+    for m_obj in monthly_groups.values():
+        cnt = m_obj["total_count"]
+        m_obj["win_rate"] = round((m_obj["win_count"] / cnt * 100), 1) if cnt > 0 else 0.0
+
+    yearly_summary_list = []
+    for yr, y_obj in sorted(yearly_groups.items(), key=lambda x: x[0], reverse=True):
+        cnt = y_obj["total_count"]
+        wr = round((y_obj["win_count"] / cnt * 100), 1) if cnt > 0 else 0.0
+        yearly_summary_list.append({
+            "tahun": yr,
+            "total_pnl": y_obj["total_pnl"],
+            "win_count": y_obj["win_count"],
+            "loss_count": y_obj["loss_count"],
+            "total_count": cnt,
+            "win_rate": wr,
+            "jumlah_bulan": len(y_obj["months"])
+        })
+
+    # Urutkan dari bulan terbaru ke bulan terlama (untuk digeser)
+    monthly_trades_list = sorted(monthly_groups.values(), key=lambda x: x["ym"], reverse=True)
 
     skor_wr = min(win_rate, 100)
     skor_pf = min(profit_factor * 35, 100)
@@ -788,7 +928,8 @@ def hitung_statistik():
         "hari_map": hari_map,
         "jam_map": dict(sorted(jam_map.items())),
         "harian_list": harian_list,
-        "trades_list": trades_list
+        "monthly_trades_list": monthly_trades_list,
+        "yearly_summary_list": yearly_summary_list
     }
 
 
