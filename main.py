@@ -26,11 +26,11 @@ from telegram.ext import (
 # ==========================================
 # KONFIGURASI ENVIRONMENT (RAILWAY)
 # ==========================================
-BOT_TOKEN = os.getenv("BOT_TOKEN", "9011434124:AAEDYMdXVkYfj3c1093Iepo0p83DDWCizqY").strip()
-DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://postgres:CIfQFdaAEQUVvCcMafiCibdSvLVALFNm@postgres.railway.internal:5432/railway").strip()
-WEBHOOK_URL = os.getenv("WEBHOOK_URL", "https://jurnal-trading-production.up.railway.app").strip().rstrip("/")
+BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+WEBHOOK_URL = os.getenv("WEBHOOK_URL", "").strip().rstrip("/")
 ALLOWED_TELEGRAM_IDS = {
-    x.strip() for x in os.getenv("ALLOWED_TELEGRAM_IDS", "6851320562").split(",") if x.strip()
+    x.strip() for x in os.getenv("ALLOWED_TELEGRAM_IDS", "").split(",") if x.strip()
 }
 
 QUICK_NOTES = [
