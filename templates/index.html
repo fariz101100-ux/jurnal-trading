@@ -306,6 +306,55 @@
               {{ '+' if h.pnl > 0 else ('-' if h.pnl < 0 else '') }}${{ "{:,.2f}".format(h.pnl|abs) }}
             </td>
           </tr>
+          {% else %}
+          <tr><td colspan="4" class="py-4 text-center text-gray-400">Belum ada data periode.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <!-- TABEL BARU: RIWAYAT PER TRANSAKSI -->
+    <div class="card p-5 overflow-x-auto">
+      <div class="flex flex-wrap justify-between items-center mb-4 gap-2">
+        <div>
+          <h4 class="font-bold text-sm">Riwayat Per Transaksi</h4>
+          <p class="text-xs text-gray-400">Detail lengkap setiap posisi yang sudah ditutup (urutan terbaru)</p>
+        </div>
+        <span class="text-xs mono text-gray-400">Total: {{ stats.trades_list|length }} Transaksi</span>
+      </div>
+      <table class="w-full text-left text-xs mono">
+        <thead>
+          <tr class="border-b border-gray-200 text-gray-400">
+            <th class="py-2">ID</th>
+            <th class="py-2">WAKTU CLOSE</th>
+            <th class="py-2">PAIR</th>
+            <th class="py-2 text-center">ARAH</th>
+            <th class="py-2 text-center">LOT</th>
+            <th class="py-2 text-right">ENTRY</th>
+            <th class="py-2 text-center">BROKER</th>
+            <th class="py-2 text-right">HASIL ($)</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-100">
+          {% for t in stats.trades_list %}
+          <tr>
+            <td class="py-3 text-gray-400">#{{ t.id }}</td>
+            <td class="py-3 whitespace-nowrap">{{ t.waktu_close }}</td>
+            <td class="py-3 font-bold">{{ t.pair }}</td>
+            <td class="py-3 text-center">
+              <span class="px-2 py-0.5 rounded text-[11px] font-bold {{ 'bg-[#E9F5F0] text-profit' if t.arah == 'Long' else 'bg-[#FCECE9] text-loss' }}">
+                {{ t.arah|upper }}
+              </span>
+            </td>
+            <td class="py-3 text-center font-semibold">{{ "%.2f"|format(t.lot) }}</td>
+            <td class="py-3 text-right">{{ t.entry_price }}</td>
+            <td class="py-3 text-center text-gray-500">{{ t.broker }}</td>
+            <td class="py-3 text-right font-bold {{ 'text-profit' if t.pnl > 0 else ('text-loss' if t.pnl < 0 else 'text-gray-500') }}">
+              {{ '+' if t.pnl > 0 else ('-' if t.pnl < 0 else '') }}${{ "{:,.2f}".format(t.pnl|abs) }}
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="8" class="py-4 text-center text-gray-400">Belum ada riwayat transaksi selesai.</td></tr>
           {% endfor %}
         </tbody>
       </table>
@@ -314,6 +363,7 @@
 
   <script>
     function switchTab(tabId) {
+      sessionStorage.setItem('activeTab', tabId);
       document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
       document.querySelectorAll('.tab-btn').forEach(el => {
         el.classList.remove('tab-active', 'text-white');
@@ -324,6 +374,19 @@
       activeBtn.classList.add('tab-active');
       activeBtn.classList.remove('bg-white', 'text-gray-600');
     }
+
+    // Pulihkan tab aktif & posisi scroll sebelum refresh otomatis
+    document.addEventListener('DOMContentLoaded', () => {
+      const savedTab = sessionStorage.getItem('activeTab');
+      if (savedTab && document.getElementById(savedTab)) {
+        switchTab(savedTab);
+      }
+      const savedScroll = sessionStorage.getItem('scrollPos');
+      if (savedScroll) {
+        window.scrollTo(0, parseInt(savedScroll, 10));
+        sessionStorage.removeItem('scrollPos');
+      }
+    });
 
     const eqData = {{ stats.equity_curve | tojson }};
     const labels = eqData.length ? eqData.map(d => d.label) : ['Mulai'];
@@ -390,7 +453,11 @@
       }
     });
 
-    setInterval(() => location.reload(), 30000);
+    // Auto-refresh setiap 3 menit (180.000 ms) tanpa reset tab dan posisi scroll
+    setInterval(() => {
+      sessionStorage.setItem('scrollPos', window.scrollY);
+      location.reload();
+    }, 180000);
   </script>
 </body>
 </html>
