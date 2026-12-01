@@ -1,521 +1,991 @@
 import os
-import csv
-import io
-import asyncio
+import sqlite3
+import time
 from datetime import datetime
-from decimal import Decimal, InvalidOperation
-from contextlib import asynccontextmanager
+from zoneinfo import ZoneInfo
+from flask import Flask, render_template, jsonify, request, abort
+import telebot
+from telebot import types
 
-import asyncpg
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import HTMLResponse, StreamingResponse
-from fastapi.templating import Jinja2Templates
-from starlette.requests import Request
-from pydantic import BaseModel, Field
+# ==============================================================================
+# 1. KONFIGURASI UTAMA (GUNAKAN ENVIRONMENT VARIABLES RAILWAY UNTUK KEAMANAN)
+# ==============================================================================
+TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "9011434124:AAEDYMdXVkYfj3c1093Iepo0p83DDWCizqY")
+TELEGRAM_CHAT_ID   = os.environ.get("TELEGRAM_CHAT_ID", "6851320562")
+NAMA_BRAND         = "JURNAL TRADING MAS AJI ( JTMA )"
+GAYA_TRADING       = "SCALPING"
+TARGET_SALDO_AWAL  = 1000.00  # Target saldo awal ($1,000.00)
+PORT_WEB           = int(os.environ.get("PORT", 8080))
+RAILWAY_DOMAIN     = os.environ.get("RAILWAY_PUBLIC_DOMAIN", "")
+DEFAULT_WEB_URL    = "https://jurnal-trading-production.up.railway.app/"
+# ==============================================================================
 
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
-from telegram.ext import (
-    Application,
-    CommandHandler,
-    CallbackQueryHandler,
-    MessageHandler,
-    ContextTypes,
-    filters,
-)
+# Menggunakan zona waktu resmi Jakarta (WIB)
+WIB = ZoneInfo("Asia/Jakarta")
 
-# ==========================================
-# KONFIGURASI ENVIRONMENT (RAILWAY)
-# ==========================================
-BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
-DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
-WEBHOOK_URL = os.getenv("WEBHOOK_URL", "").strip().rstrip("/")
-ALLOWED_TELEGRAM_IDS = {
-    x.strip() for x in os.getenv("ALLOWED_TELEGRAM_IDS", "").split(",") if x.strip()
+# Menyimpan database di folder /data jika Volume Railway terpasang
+if os.path.isdir("/data"):
+    DB_NAME = "/data/trading_journal_usd.db"
+else:
+    DB_NAME = "trading_journal_usd.db"
+
+app = Flask(__name__)
+bot = telebot.TeleBot(TELEGRAM_BOT_TOKEN, threaded=False)
+user_states = {}
+
+# Daftar instrumen dikelompokkan sesuai kategori aslinya
+PAIR_BY_KATEGORI = {
+    "Forex": ["EURUSD", "USDJPY", "USDCHF", "GBPUSD", "AUDUSD", "USDCAD", "NZDUSD", "EURJPY", "GBPJPY"],
+    "Komoditas": ["XAUUSD", "XAGUSD", "USOIL", "UKOIL", "XPTUSD", "NATGAS"],
+    "Crypto": ["BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD", "BNBUSD", "ADAUSD"],
+    "Index": ["US100", "US30", "US500", "DE40", "UK100", "JP225"],
+    "Saham": ["AAPL", "TSLA", "NVDA", "MSFT", "AMZN", "META", "GOOGL"]
 }
 
-QUICK_NOTES = [
-    "Transfer Bank",
-    "E-Wallet",
-    "Koreksi Manual",
-    "Profit / Bonus",
-]
-
-db_pool: asyncpg.Pool | None = None
-tg_app: Application | None = None
+NAMA_BULAN_ID = {
+    "01": "Januari", "02": "Februari", "03": "Maret", "04": "April",
+    "05": "Mei", "06": "Juni", "07": "Juli", "08": "Agustus",
+    "09": "September", "10": "Oktober", "11": "November", "12": "Desember"
+}
 
 
-def format_idr(amount: Decimal | float | int) -> str:
-    val = int(round(float(amount or 0)))
-    return f"Rp {val:,}".replace(",", ".")
-
-
-# ==========================================
-# DATABASE (POSTGRESQL)
-# ==========================================
-async def init_db():
-    global db_pool
-    if not DATABASE_URL:
-        raise RuntimeError("DATABASE_URL belum diatur di environment variables Railway.")
-    db_pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=5)
-    async with db_pool.acquire() as conn:
-        await conn.execute("""
-            CREATE TABLE IF NOT EXISTS transactions (
-                id SERIAL PRIMARY KEY,
-                tx_type VARCHAR(10) NOT NULL CHECK (tx_type IN ('ENTRY', 'DP', 'WD')),
-                amount NUMERIC(16, 2) NOT NULL CHECK (amount > 0),
-                note TEXT NOT NULL DEFAULT '',
-                source VARCHAR(20) NOT NULL DEFAULT 'telegram',
-                actor VARCHAR(100) NOT NULL DEFAULT 'system',
-                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-            );
-        """)
-
-
-async def insert_transaction(tx_type: str, amount: Decimal, note: str, source: str, actor: str) -> dict:
-    clean_type = tx_type.strip().upper()
-    if clean_type not in ("ENTRY", "DP", "WD"):
-        raise ValueError("Jenis transaksi harus ENTRY, DP, atau WD.")
-    if amount <= 0:
-        raise ValueError("Nominal transaksi harus lebih dari 0.")
-
-    clean_note = (note or "").strip()
-    if clean_type in ("DP", "WD") and len(clean_note) < 3:
-        raise ValueError(f"Catatan manual wajib diisi (minimal 3 karakter) untuk transaksi {clean_type}.")
-
-    final_note = clean_note if clean_note else ("Entry tanpa catatan" if clean_type == "ENTRY" else "-")
-
-    async with db_pool.acquire() as conn:
-        row = await conn.fetchrow(
-            """
-            INSERT INTO transactions (tx_type, amount, note, source, actor)
-            VALUES ($1, $2, $3, $4, $5)
-            RETURNING id, tx_type, amount, note, source, actor, created_at
-            """,
-            clean_type,
-            amount,
-            final_note,
-            source,
-            actor,
-        )
-    return dict(row)
-
-
-# ==========================================
-# TELEGRAM BOT HANDLERS
-# ==========================================
-def is_authorized(user_id: int) -> bool:
-    if not ALLOWED_TELEGRAM_IDS:
-        return True
-    return str(user_id) in ALLOWED_TELEGRAM_IDS
-
-
-def main_menu_keyboard() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup([
-        [
-            InlineKeyboardButton("➕ DP", callback_data="FLOW_DP"),
-            InlineKeyboardButton("➖ WD", callback_data="FLOW_WD"),
-            InlineKeyboardButton("📈 Entry", callback_data="FLOW_ENTRY"),
-        ],
-        [
-            InlineKeyboardButton("📊 Ringkasan & Riwayat", callback_data="SHOW_SUMMARY"),
-            InlineKeyboardButton("❌ Batal", callback_data="CANCEL_FLOW"),
-        ],
-    ])
-
-
-async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not is_authorized(update.effective_user.id):
-        return await update.message.reply_text("Maaf, ID Telegram kamu belum terdaftar.")
-    context.user_data.clear()
-    nama = update.effective_user.first_name or "User"
-    teks = (
-        f"Halo *{nama}* 👋\n\n"
-        f"Pilih menu di bawah atau gunakan perintah cepat:\n"
-        f"• `/dp 500000 Transfer BCA a.n Budi`\n"
-        f"• `/wd 200000 Tarik saldo operasional`\n"
-        f"• `/entry 100000 Setup posisi awal`"
-    )
-    await update.message.reply_text(teks, parse_mode="Markdown", reply_markup=main_menu_keyboard())
-
-
-async def handle_quick_command(update: Update, context: ContextTypes.DEFAULT_TYPE, tx_type: str):
-    if not is_authorized(update.effective_user.id):
-        return await update.message.reply_text("Maaf, ID Telegram kamu belum terdaftar.")
-
-    if not context.args:
-        return await update.message.reply_text(
-            f"Format salah. Contoh:\n`/{tx_type.lower()} 250000 Catatan transaksi di sini`",
-            parse_mode="Markdown",
-        )
-
-    raw_amount = "".join(ch for ch in context.args[0] if ch.isdigit() or ch == ".")
-    note = " ".join(context.args[1:]).strip()
-    actor = f"@{update.effective_user.username}" if update.effective_user.username else str(update.effective_user.id)
-
+def format_nama_bulan(ym_str):
+    # ym_str format: "YYYY-MM"
     try:
-        amount = Decimal(raw_amount)
-        tx = await insert_transaction(tx_type, amount, note, "telegram", actor)
-        await update.message.reply_text(
-            f"✅ *Transaksi {tx['tx_type']} Tersimpan*\n"
-            f"• Nominal: *{format_idr(tx['amount'])}*\n"
-            f"• Catatan: _{tx['note']}_\n"
-            f"• ID: `#{tx['id']}`",
+        tahun, bln = ym_str.split("-")
+        return f"{NAMA_BULAN_ID.get(bln, bln)} {tahun}"
+    except Exception:
+        return ym_str
+
+
+# ==============================================================================
+# 2. DATABASE SQLITE (OTOMATIS DIBUAT SAAT PERTAMA JALAN)
+# ==============================================================================
+def init_db():
+    conn = sqlite3.connect(DB_NAME)
+    c = conn.cursor()
+    c.execute("""
+        CREATE TABLE IF NOT EXISTS trades (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kategori TEXT,
+            broker TEXT,
+            pair TEXT,
+            arah TEXT,
+            lot REAL,
+            entry_price TEXT,
+            status TEXT,
+            hasil TEXT,
+            pnl REAL DEFAULT 0,
+            rr REAL DEFAULT 0,
+            waktu_open TEXT,
+            waktu_close TEXT,
+            sesi TEXT
+        )
+    """)
+    c.execute("""
+        CREATE TABLE IF NOT EXISTS kas (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            tipe TEXT,
+            nominal REAL,
+            waktu TEXT,
+            catatan TEXT
+        )
+    """)
+    c.execute("""
+        CREATE TABLE IF NOT EXISTS settings (
+            key TEXT PRIMARY KEY,
+            value TEXT
+        )
+    """)
+    c.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('target_saldo', ?)", (str(TARGET_SALDO_AWAL),))
+    conn.commit()
+    conn.close()
+
+
+def get_db():
+    conn = sqlite3.connect(DB_NAME)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def deteksi_sesi(dt_wib):
+    jam = dt_wib.hour
+    if 6 <= jam < 14:
+        return "Asia"
+    elif 14 <= jam < 19:
+        return "London"
+    else:
+        return "NY"
+
+
+def format_usd(angka):
+    tanda = "-" if angka < 0 else ""
+    nilai = abs(float(angka))
+    return f"{tanda}${nilai:,.2f}"
+
+
+# ==============================================================================
+# 3. MENU & LOGIKA BOT TELEGRAM
+# ==============================================================================
+def main_menu():
+    markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=2)
+    markup.add(
+        types.KeyboardButton("🟢 Trade Long (Buy)"),
+        types.KeyboardButton("🔴 Trade Short (Sell)"),
+        types.KeyboardButton("✅ Update Hasil Trade"),
+        types.KeyboardButton("💳 Deposit / Withdraw"),
+        types.KeyboardButton("📊 Laporan Harian & Web"),
+        types.KeyboardButton("📅 Rekap Bulanan & Tahunan"),
+        types.KeyboardButton("🌐 Buka Link Web"),
+        types.KeyboardButton("🗑️ Hapus Riwayat (3 Terakhir)"),
+        types.KeyboardButton("🎯 Ubah Target Saldo")
+    )
+    return markup
+
+
+def nav_keyboard(buttons_list, row_width=3, include_back=True):
+    markup = types.ReplyKeyboardMarkup(resize_keyboard=True, row_width=row_width)
+    if buttons_list:
+        markup.add(*buttons_list)
+    nav_row = []
+    if include_back:
+        nav_row.append(types.KeyboardButton("⬅️ Kembali"))
+    nav_row.append(types.KeyboardButton("❌ Batal"))
+    markup.row(*nav_row)
+    return markup
+
+
+def is_authorized(message):
+    return str(message.chat.id) == str(TELEGRAM_CHAT_ID)
+
+
+def prompt_step(chat_id, state):
+    step = state.get("step")
+
+    if step == "pilih_kategori":
+        markup = nav_keyboard(["Forex", "Komoditas", "Crypto", "Index", "Saham"], row_width=3, include_back=True)
+        bot.send_message(
+            chat_id,
+            f"📌 Arah: *{state['arah']}*\nPilih kategori instrumen:",
             parse_mode="Markdown",
-            reply_markup=main_menu_keyboard(),
+            reply_markup=markup
         )
-    except (InvalidOperation, ValueError) as exc:
-        await update.message.reply_text(f"⚠️ {exc}", reply_markup=main_menu_keyboard())
 
-
-async def cmd_dp(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await handle_quick_command(update, context, "DP")
-
-
-async def cmd_wd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await handle_quick_command(update, context, "WD")
-
-
-async def cmd_entry(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await handle_quick_command(update, context, "ENTRY")
-
-
-async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    await query.answer()
-
-    if not is_authorized(query.from_user.id):
-        return await query.message.reply_text("Maaf, ID Telegram kamu belum terdaftar.")
-
-    data = query.data
-
-    if data in ("FLOW_DP", "FLOW_WD", "FLOW_ENTRY"):
-        tx_type = data.replace("FLOW_", "")
-        context.user_data["step"] = "AMOUNT"
-        context.user_data["tx_type"] = tx_type
-        return await query.message.reply_text(
-            f"Masukkan *nominal* untuk *{tx_type}* (contoh: `500000`):",
+    elif step == "pilih_broker":
+        markup = nav_keyboard(["MT5 Finex", "MT5 Exness", "MT5 HFM", "Broker Lain"], row_width=2, include_back=True)
+        bot.send_message(
+            chat_id,
+            f"📂 Kategori: *{state['kategori']}*\n🏦 Pilih Akun / Broker:",
             parse_mode="Markdown",
+            reply_markup=markup
         )
 
-    if data == "CANCEL_FLOW":
-        context.user_data.clear()
-        return await query.message.reply_text("Alur transaksi dibatalkan.", reply_markup=main_menu_keyboard())
-
-    if data == "SHOW_SUMMARY":
-        async with db_pool.acquire() as conn:
-            summary = await conn.fetchrow("""
-                SELECT
-                    COALESCE(SUM(CASE WHEN tx_type = 'DP' THEN amount ELSE 0 END), 0) AS total_dp,
-                    COALESCE(SUM(CASE WHEN tx_type = 'WD' THEN amount ELSE 0 END), 0) AS total_wd,
-                    COALESCE(SUM(CASE WHEN tx_type = 'ENTRY' THEN amount ELSE 0 END), 0) AS total_entry
-                FROM transactions
-            """)
-            rows = await conn.fetch(
-                "SELECT tx_type, amount, note FROM transactions ORDER BY created_at DESC, id DESC LIMIT 5"
-            )
-
-        recent_lines = (
-            "\n".join(f"• *[{r['tx_type']}]* {format_idr(r['amount'])} — _{r['note']}_" for r in rows)
-            if rows
-            else "_Belum ada transaksi._"
-        )
-        return await query.message.reply_text(
-            f"📊 *Ringkasan Transaksi*\n"
-            f"• Total DP: *{format_idr(summary['total_dp'])}*\n"
-            f"• Total WD: *{format_idr(summary['total_wd'])}*\n"
-            f"• Total Entry: *{format_idr(summary['total_entry'])}*\n\n"
-            f"🕒 *5 Transaksi Terakhir:*\n{recent_lines}",
+    elif step == "input_pair":
+        kategori = state.get("kategori", "Forex")
+        daftar_pair = PAIR_BY_KATEGORI.get(kategori, PAIR_BY_KATEGORI["Forex"])
+        markup = nav_keyboard(daftar_pair, row_width=3, include_back=True)
+        contoh = daftar_pair[0] if daftar_pair else "EURUSD"
+        bot.send_message(
+            chat_id,
+            f"💱 Pilih atau ketik *Pair / Simbol {kategori}* (misal: `{contoh}`):",
             parse_mode="Markdown",
-            reply_markup=main_menu_keyboard(),
+            reply_markup=markup
         )
 
-    if data.startswith("NOTE_"):
-        if context.user_data.get("step") != "NOTE":
-            return
-        chosen_note = data.replace("NOTE_", "", 1)
-        context.user_data["note"] = chosen_note
-        context.user_data["step"] = "CONFIRM"
-        tx_type = context.user_data["tx_type"]
-        amount = context.user_data["amount"]
-        kb = InlineKeyboardMarkup([
-            [
-                InlineKeyboardButton("✅ Simpan", callback_data="SAVE_TX"),
-                InlineKeyboardButton("✏️ Ubah Catatan", callback_data="EDIT_NOTE"),
-            ],
-            [InlineKeyboardButton("❌ Batal", callback_data="CANCEL_FLOW")],
-        ])
-        return await query.message.reply_text(
-            f"Konfirmasi transaksi:\n"
-            f"• Jenis: *{tx_type}*\n"
-            f"• Nominal: *{format_idr(amount)}*\n"
-            f"• Catatan: *{chosen_note}*",
+    elif step == "input_lot":
+        markup = nav_keyboard(["0.01", "0.02", "0.03", "0.05", "0.10", "0.20", "0.50", "1.00"], row_width=4, include_back=True)
+        bot.send_message(
+            chat_id,
+            f"📏 Pair: *{state['pair']}*\nPilih atau ketik ukuran **Lot**:",
             parse_mode="Markdown",
-            reply_markup=kb,
+            reply_markup=markup
         )
 
-    if data == "EDIT_NOTE":
-        if "tx_type" not in context.user_data:
-            return
-        context.user_data["step"] = "NOTE"
-        return await query.message.reply_text("Silakan ketik *catatan manual* baru:", parse_mode="Markdown")
+    elif step == "input_entry":
+        markup = nav_keyboard([], include_back=True)
+        bot.send_message(
+            chat_id,
+            f"🎯 Lot: *{state['lot']}*\nKetik **Harga Entry** (contoh: `1.08540` atau `3635.49`):",
+            parse_mode="Markdown",
+            reply_markup=markup
+        )
 
-    if data == "SAVE_TX":
-        if context.user_data.get("step") != "CONFIRM":
-            return
-        tx_type = context.user_data["tx_type"]
-        amount = Decimal(str(context.user_data["amount"]))
-        note = context.user_data["note"]
-        actor = f"@{query.from_user.username}" if query.from_user.username else str(query.from_user.id)
+    elif step == "pilih_kas":
+        markup = nav_keyboard(["📥 Deposit", "📤 Withdraw"], row_width=2, include_back=True)
+        bot.send_message(chat_id, "Pilih jenis transaksi dana ($):", reply_markup=markup)
 
-        try:
-            tx = await insert_transaction(tx_type, amount, note, "telegram", actor)
-            context.user_data.clear()
-            return await query.message.reply_text(
-                f"🎉 *Transaksi #{tx['id']} Berhasil Disimpan!*\n"
-                f"• Jenis: *{tx['tx_type']}*\n"
-                f"• Nominal: *{format_idr(tx['amount'])}*\n"
-                f"• Catatan: _{tx['note']}_",
-                parse_mode="Markdown",
-                reply_markup=main_menu_keyboard(),
-            )
-        except ValueError as exc:
-            return await query.message.reply_text(f"⚠️ {exc}", reply_markup=main_menu_keyboard())
+    elif step == "input_nominal_kas":
+        markup = nav_keyboard([], include_back=True)
+        bot.send_message(
+            chat_id,
+            f"Masukkan nominal **{state['tipe_kas']}** dalam Dolar ($) (contoh: `100` atau `250.50`):",
+            parse_mode="Markdown",
+            reply_markup=markup
+        )
+
+    elif step == "input_target":
+        markup = nav_keyboard([], include_back=True)
+        bot.send_message(
+            chat_id,
+            "🎯 Masukkan nominal **Target Saldo** baru dalam Dolar (contoh: `1000` atau `2500.50`):",
+            parse_mode="Markdown",
+            reply_markup=markup
+        )
 
 
-async def on_text_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not is_authorized(update.effective_user.id):
+@bot.message_handler(commands=['start', 'menu'])
+def cmd_start(message):
+    if not is_authorized(message):
+        bot.reply_to(message, f"⛔ Akses ditolak. ID Anda: `{message.chat.id}`", parse_mode="Markdown")
         return
-    step = context.user_data.get("step")
-    if not step:
+    user_states.pop(message.chat.id, None)
+    now_str = datetime.now(WIB).strftime("%d-%m-%Y %H:%M WIB")
+    pesan = (
+        f"👋 Selamat datang di *{NAMA_BRAND}*!\n"
+        f"🕒 Waktu Jakarta: `{now_str}`\n"
+        f"⚡ Mode: `Webhook (Hemat Kuota)`\n"
+        f"ID Akun Anda: `{message.chat.id}`\n\n"
+        "Silakan pilih menu di bawah untuk mencatat transaksi atau melihat laporan:"
+    )
+    bot.send_message(message.chat.id, pesan, parse_mode="Markdown", reply_markup=main_menu())
+
+
+@bot.message_handler(func=lambda m: m.text in ["🟢 Trade Long (Buy)", "🔴 Trade Short (Sell)"])
+def start_trade(message):
+    if not is_authorized(message):
+        return
+    arah = "Long" if "Long" in message.text else "Short"
+    state = {"step": "pilih_kategori", "arah": arah}
+    user_states[message.chat.id] = state
+    prompt_step(message.chat.id, state)
+
+
+@bot.message_handler(func=lambda m: m.text == "✅ Update Hasil Trade")
+def list_open_trades(message):
+    if not is_authorized(message):
+        return
+    conn = get_db()
+    opens = conn.execute("SELECT * FROM trades WHERE status = 'OPEN' ORDER BY id DESC").fetchall()
+    conn.close()
+
+    if not opens:
+        bot.send_message(
+            message.chat.id,
+            "ℹ️ Tidak ada posisi *OPEN* saat ini. Silakan catat trade baru terlebih dahulu.",
+            parse_mode="Markdown",
+            reply_markup=main_menu()
+        )
         return
 
-    text = update.message.text.strip()
-    tx_type = context.user_data.get("tx_type", "DP")
+    markup = types.InlineKeyboardMarkup(row_width=1)
+    for t in opens:
+        label = f"#{t['id']} | {t['pair']} ({t['arah']} {t['lot']} lot) @ {t['entry_price']} [{t['broker']}]"
+        markup.add(types.InlineKeyboardButton(label, callback_data=f"close_{t['id']}"))
+    bot.send_message(message.chat.id, "📋 Pilih posisi yang ingin di-update hasilnya:", reply_markup=markup)
 
-    if step == "AMOUNT":
-        raw_amount = "".join(ch for ch in text if ch.isdigit() or ch == ".")
-        try:
-            amount = Decimal(raw_amount)
-            if amount <= 0:
-                raise ValueError
-        except (InvalidOperation, ValueError):
-            return await update.message.reply_text(
-                "Nominal tidak valid. Masukkan angka lebih dari 0 (contoh: `250000`):",
-                parse_mode="Markdown",
-            )
 
-        context.user_data["amount"] = str(amount)
-        context.user_data["step"] = "NOTE"
+@bot.callback_query_handler(func=lambda call: call.data.startswith("close_"))
+def callback_select_trade(call):
+    if str(call.message.chat.id) != str(TELEGRAM_CHAT_ID):
+        return
+    trade_id = int(call.data.split("_")[1])
+    conn = get_db()
+    trade = conn.execute("SELECT * FROM trades WHERE id = ?", (trade_id,)).fetchone()
+    conn.close()
 
-        rows = [
-            [
-                InlineKeyboardButton(QUICK_NOTES[0], callback_data=f"NOTE_{QUICK_NOTES[0]}"),
-                InlineKeyboardButton(QUICK_NOTES[1], callback_data=f"NOTE_{QUICK_NOTES[1]}"),
-            ],
-            [
-                InlineKeyboardButton(QUICK_NOTES[2], callback_data=f"NOTE_{QUICK_NOTES[2]}"),
-                InlineKeyboardButton(QUICK_NOTES[3], callback_data=f"NOTE_{QUICK_NOTES[3]}"),
-            ],
-        ]
-        if tx_type == "ENTRY":
-            rows.append([InlineKeyboardButton("⏭️ Lewati Catatan", callback_data="NOTE_Entry tanpa catatan")])
+    if not trade:
+        bot.answer_callback_query(call.id, "Data trade tidak ditemukan.")
+        return
 
-        status_label = "(opsional)" if tx_type == "ENTRY" else "(*wajib diisi*)"
-        return await update.message.reply_text(
-            f"Ketik *catatan manual* untuk *{tx_type}* sebesar *{format_idr(amount)}* {status_label}, atau pilih *Quick Note*:",
-            parse_mode="Markdown",
-            reply_markup=InlineKeyboardMarkup(rows),
+    user_states[call.message.chat.id] = {
+        "step": "input_pnl",
+        "trade_id": trade_id,
+        "broker": trade["broker"],
+        "lot": trade["lot"],
+        "pair": trade["pair"]
+    }
+    bot.answer_callback_query(call.id)
+
+    info_komisi = ""
+    if trade["broker"] == "MT5 Finex":
+        estimasi_komisi = round(float(trade["lot"]) * 1.0, 2)
+        info_komisi = (
+            f"\nℹ️ *Info Akun MT5 Finex ({trade['lot']} lot):*\n"
+            f"• Jika ketik angka biasa (misal `2.30`), sistem mencatat sesuai input.\n"
+            f"• Jika ingin otomatis dipotong komisi Finex (`-${estimasi_komisi:.2f}` untuk {trade['lot']} lot), "
+            f"tambahkan huruf `k` di belakang angka (contoh: `2.32k` → otomatis tercatat `+{2.32 - estimasi_komisi:.2f}`).\n"
         )
 
-    if step == "NOTE":
-        if tx_type in ("DP", "WD") and len(text) < 3:
-            return await update.message.reply_text(
-                f"⚠️ Catatan manual untuk *{tx_type}* wajib diisi minimal 3 karakter.",
-                parse_mode="Markdown",
-            )
-
-        context.user_data["note"] = text
-        context.user_data["step"] = "CONFIRM"
-        amount = context.user_data["amount"]
-        kb = InlineKeyboardMarkup([
-            [
-                InlineKeyboardButton("✅ Simpan", callback_data="SAVE_TX"),
-                InlineKeyboardButton("✏️ Ubah Catatan", callback_data="EDIT_NOTE"),
-            ],
-            [InlineKeyboardButton("❌ Batal", callback_data="CANCEL_FLOW")],
-        ])
-        return await update.message.reply_text(
-            f"Konfirmasi transaksi:\n"
-            f"• Jenis: *{tx_type}*\n"
-            f"• Nominal: *{format_idr(amount)}*\n"
-            f"• Catatan: *{text}*",
-            parse_mode="Markdown",
-            reply_markup=kb,
-        )
+    pesan = (
+        f"💰 Masukkan hasil **Profit / Loss (dalam Dolar $)** untuk Trade #{trade_id} (*{trade['pair']}*):\n\n"
+        "• Profit bersih ketik angka positif, contoh: `2.30` atau `25.50`\n"
+        "• Loss ketik tanda minus, contoh: `-0.80` atau `-12.00`\n"
+        "• Impas (BE) ketik: `0`\n"
+        f"{info_komisi}"
+    )
+    bot.send_message(
+        call.message.chat.id,
+        pesan,
+        parse_mode="Markdown",
+        reply_markup=nav_keyboard([], include_back=True)
+    )
 
 
-def build_telegram_app() -> Application | None:
-    if not BOT_TOKEN:
-        return None
-    application = Application.builder().token(BOT_TOKEN).build()
-    application.add_handler(CommandHandler("start", cmd_start))
-    application.add_handler(CommandHandler("dp", cmd_dp))
-    application.add_handler(CommandHandler("wd", cmd_wd))
-    application.add_handler(CommandHandler("entry", cmd_entry))
-    application.add_handler(CallbackQueryHandler(on_callback))
-    application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_text_message))
-    return application
+@bot.message_handler(func=lambda m: m.text == "🗑️ Hapus Riwayat (3 Terakhir)")
+def list_recent_trades_to_delete(message):
+    if not is_authorized(message):
+        return
+    conn = get_db()
+    recents = conn.execute("SELECT * FROM trades ORDER BY id DESC LIMIT 3").fetchall()
+    conn.close()
 
+    if not recents:
+        bot.send_message(message.chat.id, "ℹ️ Belum ada riwayat transaksi yang tersimpan.", reply_markup=main_menu())
+        return
 
-# ==========================================
-# FASTAPI LIFESPAN & ROUTES
-# ==========================================
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    global tg_app
-    await init_db()
-    tg_app = build_telegram_app()
-
-    polling_task = None
-    if tg_app:
-        await tg_app.initialize()
-        await tg_app.start()
-        if WEBHOOK_URL:
-            await tg_app.bot.set_webhook(url=f"{WEBHOOK_URL}/telegram-webhook")
+    markup = types.InlineKeyboardMarkup(row_width=1)
+    for t in recents:
+        if t["status"] == "OPEN":
+            status_txt = "OPEN"
         else:
-            polling_task = asyncio.create_task(tg_app.updater.start_polling())
+            status_txt = f"{t['hasil']} ({format_usd(t['pnl'])})"
+        label = f"🗑️ #{t['id']} | {t['pair']} {t['arah']} {t['lot']} lot | {status_txt}"
+        markup.add(types.InlineKeyboardButton(label, callback_data=f"del_{t['id']}"))
+    markup.add(types.InlineKeyboardButton("❌ Batal Hapus", callback_data="del_cancel"))
 
-    yield
-
-    if tg_app:
-        if polling_task:
-            await tg_app.updater.stop()
-        await tg_app.stop()
-        await tg_app.shutdown()
-    if db_pool:
-        await db_pool.close()
-
-
-app = FastAPI(title="Transaksi Bot & Dashboard", lifespan=lifespan)
-templates = Jinja2Templates(directory="templates")
+    bot.send_message(
+        message.chat.id,
+        "🗑️ *Pilih 1 dari 3 transaksi terakhir yang salah input untuk dihapus:*",
+        parse_mode="Markdown",
+        reply_markup=markup
+    )
 
 
-class TransactionCreate(BaseModel):
-    tx_type: str
-    amount: Decimal = Field(gt=0)
-    note: str = ""
-    actor: str = "Web Admin"
+@bot.callback_query_handler(func=lambda call: call.data.startswith("del_"))
+def callback_delete_trade(call):
+    if str(call.message.chat.id) != str(TELEGRAM_CHAT_ID):
+        return
+    bot.answer_callback_query(call.id)
+
+    if call.data == "del_cancel":
+        bot.edit_message_text("❌ Penghapusan riwayat dibatalkan.", call.message.chat.id, call.message.message_id)
+        return
+
+    trade_id = int(call.data.split("_")[1])
+    conn = get_db()
+    trade = conn.execute("SELECT * FROM trades WHERE id = ?", (trade_id,)).fetchone()
+    if not trade:
+        conn.close()
+        bot.edit_message_text("⚠️ Transaksi sudah terhapus atau tidak ditemukan.", call.message.chat.id, call.message.message_id)
+        return
+
+    conn.execute("DELETE FROM trades WHERE id = ?", (trade_id,))
+    conn.commit()
+    conn.close()
+
+    stats = hitung_statistik()
+    bot.edit_message_text(
+        f"✅ Transaksi *#{trade_id} ({trade['pair']} {trade['arah']} {trade['lot']} lot)* berhasil dihapus!\n"
+        f"💵 Saldo Terbaru: *{format_usd(stats['saldo'])}*",
+        call.message.chat.id,
+        call.message.message_id,
+        parse_mode="Markdown"
+    )
 
 
-@app.get("/", response_class=HTMLResponse)
-async def dashboard_page(request: Request):
-    return templates.TemplateResponse("index.html", {"request": request})
+@bot.message_handler(func=lambda m: m.text == "📅 Rekap Bulanan & Tahunan")
+def send_monthly_and_yearly_report(message):
+    if not is_authorized(message):
+        return
+    stats = hitung_statistik()
+    web_url = f"https://{RAILWAY_DOMAIN}/" if RAILWAY_DOMAIN else DEFAULT_WEB_URL
 
-
-@app.post("/telegram-webhook")
-async def telegram_webhook(request: Request):
-    if not tg_app:
-        raise HTTPException(status_code=503, detail="Bot belum dikonfigurasi")
-    payload = await request.json()
-    update = Update.de_json(payload, tg_app.bot)
-    await tg_app.process_update(update)
-    return {"ok": True}
-
-
-@app.get("/api/transactions")
-async def get_transactions(
-    tx_type: str = Query("ALL", alias="type"),
-    search: str = Query(""),
-    limit: int = Query(100, ge=1, le=500),
-):
-    conditions = []
-    params = []
-
-    if tx_type and tx_type.upper() != "ALL":
-        params.append(tx_type.upper())
-        conditions.append(f"tx_type = ${len(params)}")
-
-    if search.strip():
-        params.append(f"%{search.strip()}%")
-        conditions.append(f"(note ILIKE ${len(params)} OR actor ILIKE ${len(params)} OR tx_type ILIKE ${len(params)})")
-
-    params.append(limit)
-    where_sql = f"WHERE {' AND '.join(conditions)}" if conditions else ""
-
-    async with db_pool.acquire() as conn:
-        rows = await conn.fetch(
-            f"SELECT id, tx_type, amount, note, source, actor, created_at FROM transactions {where_sql} ORDER BY created_at DESC, id DESC LIMIT ${len(params)}",
-            *params,
+    baris_bulan = []
+    for m_item in stats["monthly_trades_list"]:
+        tanda_bln = " (Bulan Ini)" if m_item["is_current"] else ""
+        baris_bulan.append(
+            f"• *{m_item['label']}{tanda_bln}:* `{format_usd(m_item['total_pnl'])}` ({m_item['total_count']} trade, {m_item['win_count']}W)"
         )
-        summary = await conn.fetchrow("""
-            SELECT
-                COALESCE(SUM(CASE WHEN tx_type = 'DP' THEN amount ELSE 0 END), 0) AS total_dp,
-                COALESCE(SUM(CASE WHEN tx_type = 'WD' THEN amount ELSE 0 END), 0) AS total_wd,
-                COALESCE(SUM(CASE WHEN tx_type = 'ENTRY' THEN amount ELSE 0 END), 0) AS total_entry
-            FROM transactions
-        """)
+
+    baris_tahun = []
+    for y_item in stats["yearly_summary_list"]:
+        baris_tahun.append(
+            f"• *Tahun {y_item['tahun']}:* `{format_usd(y_item['total_pnl'])}` ({y_item['total_count']} trade, WR {y_item['win_rate']}%)"
+        )
+
+    teks = (
+        f"📅 *REKAP BULANAN & TAHUNAN — {NAMA_BRAND}*\n"
+        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"📌 *Riwayat Per Bulan (Data Aman Tersimpan):*\n"
+        + ("\n".join(baris_bulan) if baris_bulan else "• Belum ada data bulanan.")
+        + "\n\n"
+        f"📆 *Ringkasan Tahunan:*\n"
+        + ("\n".join(baris_tahun) if baris_tahun else "• Belum ada data tahunan.")
+        + "\n━━━━━━━━━━━━━━━━━━━━\n"
+        f"🌐 *Dashboard Web:* {web_url}"
+    )
+    bot.send_message(message.chat.id, teks, parse_mode="Markdown", reply_markup=main_menu())
+
+
+@bot.message_handler(func=lambda m: m.text == "🌐 Buka Link Web")
+def send_web_link(message):
+    if not is_authorized(message):
+        return
+    web_url = f"https://{RAILWAY_DOMAIN}/" if RAILWAY_DOMAIN else DEFAULT_WEB_URL
+    markup = types.InlineKeyboardMarkup()
+    markup.add(types.InlineKeyboardButton("🚀 Buka Dashboard Jurnal Trading", url=web_url))
+    pesan = (
+        f"🌐 *DASHBOARD WEB {NAMA_BRAND}*\n"
+        f"Klik tombol di bawah atau tautan berikut untuk membuka jurnal Anda:\n"
+        f"{web_url}"
+    )
+    bot.send_message(message.chat.id, pesan, parse_mode="Markdown", reply_markup=markup)
+
+
+@bot.message_handler(func=lambda m: m.text == "💳 Deposit / Withdraw")
+def start_kas(message):
+    if not is_authorized(message):
+        return
+    state = {"step": "pilih_kas"}
+    user_states[message.chat.id] = state
+    prompt_step(message.chat.id, state)
+
+
+@bot.message_handler(func=lambda m: m.text == "🎯 Ubah Target Saldo")
+def start_target(message):
+    if not is_authorized(message):
+        return
+    state = {"step": "input_target"}
+    user_states[message.chat.id] = state
+    prompt_step(message.chat.id, state)
+
+
+@bot.message_handler(func=lambda m: m.text == "📊 Laporan Harian & Web")
+def send_summary(message):
+    if not is_authorized(message):
+        return
+    stats = hitung_statistik()
+    web_url = f"https://{RAILWAY_DOMAIN}/" if RAILWAY_DOMAIN else DEFAULT_WEB_URL
+    teks = (
+        f"📊 *RINGKASAN {NAMA_BRAND}*\n"
+        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"💵 *Saldo Saat Ini:* {format_usd(stats['saldo'])}\n"
+        f"🎯 *Target Saldo:* {format_usd(stats['target'])} ({stats['progres_target']}%)\n"
+        f"📈 *Profit Bersih:* {format_usd(stats['net_pnl'])}\n"
+        f"🏆 *Win Rate:* {stats['win_rate']}% ({stats['win_count']}W / {stats['loss_count']}L / {stats['be_count']}BE)\n"
+        f"⚖️ *Profit Factor:* {stats['profit_factor']}\n"
+        f"🔥 *Streak Disiplin:* {stats['win_streak']}x Menang Beruntun\n"
+        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"🌐 *Web:* {web_url}"
+    )
+    bot.send_message(message.chat.id, teks, parse_mode="Markdown", reply_markup=main_menu())
+
+
+@bot.message_handler(func=lambda m: True)
+def handle_steps(message):
+    if not is_authorized(message):
+        return
+    chat_id = message.chat.id
+    text = message.text.strip()
+
+    if text == "❌ Batal":
+        user_states.pop(chat_id, None)
+        bot.send_message(chat_id, "❌ Proses dibatalkan. Kembali ke menu utama.", reply_markup=main_menu())
+        return
+
+    state = user_states.get(chat_id)
+    if not state:
+        bot.send_message(chat_id, "Silakan pilih menu di bawah:", reply_markup=main_menu())
+        return
+
+    step = state.get("step")
+
+    # Logika tombol Kembali untuk mundur 1 langkah
+    if text == "⬅️ Kembali":
+        prev_map = {
+            "pilih_kategori": None,
+            "pilih_broker": "pilih_kategori",
+            "input_pair": "pilih_broker",
+            "input_lot": "input_pair",
+            "input_entry": "input_lot",
+            "input_pnl": None,
+            "pilih_kas": None,
+            "input_nominal_kas": "pilih_kas",
+            "input_target": None
+        }
+        prev_step = prev_map.get(step)
+        if not prev_step:
+            user_states.pop(chat_id, None)
+            bot.send_message(chat_id, "↩️ Kembali ke menu utama.", reply_markup=main_menu())
+        else:
+            state["step"] = prev_step
+            prompt_step(chat_id, state)
+        return
+
+    if step == "pilih_kategori":
+        valid_kategori = list(PAIR_BY_KATEGORI.keys())
+        if text not in valid_kategori:
+            bot.send_message(chat_id, "⚠️ Silakan pilih kategori yang tersedia di tombol.")
+            return
+        state["kategori"] = text
+        state["step"] = "pilih_broker"
+        prompt_step(chat_id, state)
+
+    elif step == "pilih_broker":
+        state["broker"] = text
+        state["step"] = "input_pair"
+        prompt_step(chat_id, state)
+
+    elif step == "input_pair":
+        state["pair"] = text.upper()
+        state["step"] = "input_lot"
+        prompt_step(chat_id, state)
+
+    elif step == "input_lot":
+        try:
+            lot_val = float(text.replace(",", "."))
+            if lot_val <= 0:
+                raise ValueError
+            state["lot"] = lot_val
+            state["step"] = "input_entry"
+            prompt_step(chat_id, state)
+        except ValueError:
+            bot.send_message(chat_id, "⚠️ Format lot salah. Masukkan angka lebih dari 0 seperti `0.01`:")
+
+    elif step == "input_entry":
+        now_wib = datetime.now(WIB)
+        sesi = deteksi_sesi(now_wib)
+        waktu_str = now_wib.strftime("%Y-%m-%d %H:%M:%S")
+        conn = get_db()
+        conn.execute("""
+            INSERT INTO trades (kategori, broker, pair, arah, lot, entry_price, status, waktu_open, sesi)
+            VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?)
+        """, (state["kategori"], state["broker"], state["pair"], state["arah"], state["lot"], text, waktu_str, sesi))
+        conn.commit()
+        conn.close()
+
+        user_states.pop(chat_id, None)
+        pesan = (
+            f"✅ *POSISI TERCATAT (OPEN)*\n"
+            f"• Instrumen: *{state['pair']}* ({state['kategori']})\n"
+            f"• Akun: {state['broker']}\n"
+            f"• Arah: *{state['arah']}* | Lot: *{state['lot']}*\n"
+            f"• Entry: `{text}` | Sesi: *{sesi}*\n"
+            f"• Waktu: `{waktu_str} WIB`\n\n"
+            "Klik *✅ Update Hasil Trade* jika posisi sudah ditutup."
+        )
+        bot.send_message(chat_id, pesan, parse_mode="Markdown", reply_markup=main_menu())
+
+    elif step == "input_pnl":
+        try:
+            raw_text = text.lower().replace("$", "").replace(",", ".").strip()
+            potong_komisi = False
+            if raw_text.endswith("k"):
+                potong_komisi = True
+                raw_text = raw_text[:-1].strip()
+
+            pnl = float(raw_text)
+            komisi_val = 0.0
+            catatan_komisi = ""
+
+            if potong_komisi:
+                lot_trade = float(state.get("lot", 0))
+                komisi_val = round(lot_trade * 1.0, 2)  # $1.00 per 1.00 lot ($0.01 per 0.01 lot)
+                pnl = round(pnl - komisi_val, 2)
+                catatan_komisi = f"\n• Potongan Komisi Finex: `-{format_usd(komisi_val)}`"
+
+            hasil = "WIN" if pnl > 0 else ("LOSS" if pnl < 0 else "BE")
+            now_wib = datetime.now(WIB).strftime("%Y-%m-%d %H:%M:%S")
+
+            conn = get_db()
+            conn.execute("""
+                UPDATE trades SET status='CLOSED', hasil=?, pnl=?, waktu_close=? WHERE id=?
+            """, (hasil, pnl, now_wib, state["trade_id"]))
+            conn.commit()
+            conn.close()
+
+            user_states.pop(chat_id, None)
+            stats = hitung_statistik()
+            ikon = "🟢 PROFIT" if pnl > 0 else ("🔴 LOSS" if pnl < 0 else "⚪ IMPAS (BE)")
+            pesan = (
+                f"🏁 *TRADE #{state['trade_id']} SELESAI*\n"
+                f"• Hasil Bersih: *{ikon}* ({format_usd(pnl)}){catatan_komisi}\n"
+                f"• Saldo Terbaru: *{format_usd(stats['saldo'])}*\n"
+                f"• Progres Target: *{stats['progres_target']}%*\n\n"
+                "Grafik Web Dashboard telah diperbarui otomatis!"
+            )
+            bot.send_message(chat_id, pesan, parse_mode="Markdown", reply_markup=main_menu())
+        except ValueError:
+            bot.send_message(chat_id, "⚠️ Masukkan angka Dolar yang valid (contoh: `2.30`, `2.32k`, atau `-0.80`):")
+
+    elif step == "pilih_kas":
+        if text not in ["📥 Deposit", "📤 Withdraw"]:
+            bot.send_message(chat_id, "Pilih tombol Deposit atau Withdraw.")
+            return
+        state["tipe_kas"] = "DEPOSIT" if "Deposit" in text else "WITHDRAW"
+        state["step"] = "input_nominal_kas"
+        prompt_step(chat_id, state)
+
+    elif step == "input_nominal_kas":
+        try:
+            nom = abs(float(text.replace("$", "").replace(",", ".")))
+            if state["tipe_kas"] == "WITHDRAW":
+                nom = -nom
+            now_wib = datetime.now(WIB).strftime("%Y-%m-%d %H:%M:%S")
+            conn = get_db()
+            conn.execute("INSERT INTO kas (tipe, nominal, waktu) VALUES (?, ?, ?)", (state["tipe_kas"], nom, now_wib))
+            conn.commit()
+            conn.close()
+
+            user_states.pop(chat_id, None)
+            stats = hitung_statistik()
+            pesan = (
+                f"✅ *{state['tipe_kas']} BERHASIL DICATAT*\n"
+                f"• Nominal: *{format_usd(nom)}*\n"
+                f"• Saldo Terkini: *{format_usd(stats['saldo'])}*"
+            )
+            bot.send_message(chat_id, pesan, parse_mode="Markdown", reply_markup=main_menu())
+        except ValueError:
+            bot.send_message(chat_id, "⚠️ Masukkan angka Dolar yang valid:")
+
+    elif step == "input_target":
+        try:
+            target_baru = abs(float(text.replace("$", "").replace(",", ".")))
+            conn = get_db()
+            conn.execute("UPDATE settings SET value=? WHERE key='target_saldo'", (str(target_baru),))
+            conn.commit()
+            conn.close()
+            user_states.pop(chat_id, None)
+            bot.send_message(chat_id, f"🎯 Target saldo diperbarui menjadi *{format_usd(target_baru)}*!", parse_mode="Markdown", reply_markup=main_menu())
+        except ValueError:
+            bot.send_message(chat_id, "⚠️ Masukkan angka target yang valid:")
+
+
+# ==============================================================================
+# 4. MESIN KALKULASI STATISTIK & GRAFIK WEB
+# ==============================================================================
+def hitung_statistik():
+    conn = get_db()
+    trades = conn.execute("SELECT * FROM trades WHERE status='CLOSED' ORDER BY waktu_close ASC").fetchall()
+    kas_list = conn.execute("SELECT * FROM kas ORDER BY waktu ASC").fetchall()
+    target_row = conn.execute("SELECT value FROM settings WHERE key='target_saldo'").fetchone()
+    conn.close()
+
+    target = float(target_row["value"]) if target_row else TARGET_SALDO_AWAL
+    total_kas = sum(k["nominal"] for k in kas_list)
+    net_pnl = sum(t["pnl"] for t in trades)
+    saldo = total_kas + net_pnl
+
+    total_trades = len(trades)
+    wins = [t["pnl"] for t in trades if t["pnl"] > 0]
+    losses = [t["pnl"] for t in trades if t["pnl"] < 0]
+    bes = [t["pnl"] for t in trades if t["pnl"] == 0]
+
+    win_count, loss_count, be_count = len(wins), len(losses), len(bes)
+    win_rate = round((win_count / total_trades * 100), 1) if total_trades > 0 else 0
+
+    gross_profit = sum(wins)
+    gross_loss = abs(sum(losses))
+    profit_factor = round(gross_profit / gross_loss, 2) if gross_loss > 0 else (round(gross_profit, 2) if gross_profit > 0 else 0)
+
+    avg_win = (gross_profit / win_count) if win_count > 0 else 0
+    avg_loss = (gross_loss / loss_count) if loss_count > 0 else 0
+    wl_ratio = round(avg_win / avg_loss, 2) if avg_loss > 0 else 0
+    expectancy = round(net_pnl / total_trades, 2) if total_trades > 0 else 0
+
+    equity_curve = []
+    running_pnl = 0
+    peak = 0
+    max_dd = 0
+    for t in trades:
+        running_pnl += t["pnl"]
+        if running_pnl > peak:
+            peak = running_pnl
+        dd = peak - running_pnl
+        if dd > max_dd:
+            max_dd = dd
+        equity_curve.append({
+            "label": t["waktu_close"][:10],
+            "pnl": round(running_pnl, 2),
+            "saldo": round(total_kas + running_pnl, 2)
+        })
+
+    max_dd_pct = round((max_dd / (total_kas + peak) * 100), 2) if (total_kas + peak) > 0 else 0
+
+    cur_win, max_win, cur_loss, max_loss = 0, 0, 0, 0
+    for t in trades:
+        if t["pnl"] > 0:
+            cur_win += 1
+            cur_loss = 0
+            max_win = max(max_win, cur_win)
+        elif t["pnl"] < 0:
+            cur_loss += 1
+            cur_win = 0
+            max_loss = max(max_loss, cur_loss)
+
+    longs = [t for t in trades if t["arah"] == "Long"]
+    shorts = [t for t in trades if t["arah"] == "Short"]
+    long_win_rate = round(len([t for t in longs if t["pnl"] > 0]) / len(longs) * 100) if longs else 0
+    short_win_rate = round(len([t for t in shorts if t["pnl"] > 0]) / len(shorts) * 100) if shorts else 0
+
+    pair_map, sesi_map, harian_map, jam_map = {}, {}, {}, {}
+    nama_hari = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"]
+    hari_map = {h: 0.0 for h in nama_hari}
+
+    for t in trades:
+        p = t["pair"]
+        pair_map.setdefault(p, {"pair": p, "total": 0, "win": 0, "gp": 0.0, "gl": 0.0, "net": 0.0})
+        pair_map[p]["total"] += 1
+        pair_map[p]["net"] += t["pnl"]
+        if t["pnl"] > 0:
+            pair_map[p]["win"] += 1
+            pair_map[p]["gp"] += t["pnl"]
+        elif t["pnl"] < 0:
+            pair_map[p]["gl"] += abs(t["pnl"])
+
+        s = t["sesi"] or "NY"
+        sesi_map[s] = round(sesi_map.get(s, 0.0) + t["pnl"], 2)
+
+        tgl = t["waktu_close"][:10]
+        harian_map.setdefault(tgl, {"tanggal": tgl, "trades": 0, "wins": 0, "pnl": 0.0})
+        harian_map[tgl]["trades"] += 1
+        harian_map[tgl]["pnl"] = round(harian_map[tgl]["pnl"] + t["pnl"], 2)
+        if t["pnl"] > 0:
+            harian_map[tgl]["wins"] += 1
+
+        dt = datetime.strptime(t["waktu_close"], "%Y-%m-%d %H:%M:%S")
+        h_idx = nama_hari[dt.weekday()]
+        hari_map[h_idx] = round(hari_map[h_idx] + t["pnl"], 2)
+
+        jam_str = f"{dt.hour:02d}:00"
+        jam_map[jam_str] = round(jam_map.get(jam_str, 0.0) + t["pnl"], 2)
+
+    pair_list = []
+    for p, d in pair_map.items():
+        wr = round(d["win"] / d["total"] * 100) if d["total"] > 0 else 0
+        pf = round(d["gp"] / d["gl"], 2) if d["gl"] > 0 else (99.0 if d["gp"] > 0 else 0)
+        pair_list.append({"pair": p, "total": d["total"], "win_rate": wr, "pf": pf, "net": round(d["net"], 2)})
+    pair_list.sort(key=lambda x: x["net"], reverse=True)
+
+    harian_list = sorted(harian_map.values(), key=lambda x: x["tanggal"], reverse=True)
+    hari_terbaik = max(harian_list, key=lambda x: x["pnl"]) if harian_list else {"tanggal": "-", "pnl": 0.0}
+    hari_terburuk = min(harian_list, key=lambda x: x["pnl"]) if harian_list else {"tanggal": "-", "pnl": 0.0}
+
+    # Pengelompokan riwayat per transaksi berdasarkan bulan (YYYY-MM) & rekap tahunan
+    current_ym = datetime.now(WIB).strftime("%Y-%m")
+    current_year = datetime.now(WIB).strftime("%Y")
+    monthly_groups = {}
+    yearly_groups = {}
+
+    for t in reversed(trades):
+        ym = t["waktu_close"][:7]     # Contoh: "2026-12"
+        yr = t["waktu_close"][:4]     # Contoh: "2026"
+        pnl_val = round(t["pnl"], 2)
+
+        if ym not in monthly_groups:
+            monthly_groups[ym] = {
+                "ym": ym,
+                "tahun": yr,
+                "label": format_nama_bulan(ym),
+                "is_current": (ym == current_ym),
+                "total_pnl": 0.0,
+                "win_count": 0,
+                "loss_count": 0,
+                "total_count": 0,
+                "trades": []
+            }
+        monthly_groups[ym]["total_pnl"] = round(monthly_groups[ym]["total_pnl"] + pnl_val, 2)
+        monthly_groups[ym]["total_count"] += 1
+        if pnl_val > 0:
+            monthly_groups[ym]["win_count"] += 1
+        elif pnl_val < 0:
+            monthly_groups[ym]["loss_count"] += 1
+
+        monthly_groups[ym]["trades"].append({
+            "id": t["id"],
+            "waktu_close": t["waktu_close"],
+            "pair": t["pair"],
+            "kategori": t["kategori"] or "-",
+            "broker": t["broker"] or "-",
+            "arah": t["arah"],
+            "lot": t["lot"],
+            "entry_price": t["entry_price"],
+            "hasil": t["hasil"],
+            "pnl": pnl_val
+        })
+
+        if yr not in yearly_groups:
+            yearly_groups[yr] = {
+                "tahun": yr,
+                "total_pnl": 0.0,
+                "win_count": 0,
+                "loss_count": 0,
+                "total_count": 0,
+                "months": set()
+            }
+        yearly_groups[yr]["total_pnl"] = round(yearly_groups[yr]["total_pnl"] + pnl_val, 2)
+        yearly_groups[yr]["total_count"] += 1
+        yearly_groups[yr]["months"].add(ym)
+        if pnl_val > 0:
+            yearly_groups[yr]["win_count"] += 1
+        elif pnl_val < 0:
+            yearly_groups[yr]["loss_count"] += 1
+
+    # Pastikan bulan berjalan selalu muncul (meski masih 0 transaksi di awal bulan baru)
+    if current_ym not in monthly_groups:
+        monthly_groups[current_ym] = {
+            "ym": current_ym,
+            "tahun": current_year,
+            "label": format_nama_bulan(current_ym),
+            "is_current": True,
+            "total_pnl": 0.0,
+            "win_count": 0,
+            "loss_count": 0,
+            "total_count": 0,
+            "trades": []
+        }
+
+    if current_year not in yearly_groups:
+        yearly_groups[current_year] = {
+            "tahun": current_year,
+            "total_pnl": 0.0,
+            "win_count": 0,
+            "loss_count": 0,
+            "total_count": 0,
+            "months": {current_ym}
+        }
+
+    # Hitung win rate per bulan & per tahun
+    for m_obj in monthly_groups.values():
+        cnt = m_obj["total_count"]
+        m_obj["win_rate"] = round((m_obj["win_count"] / cnt * 100), 1) if cnt > 0 else 0.0
+
+    yearly_summary_list = []
+    for yr, y_obj in sorted(yearly_groups.items(), key=lambda x: x[0], reverse=True):
+        cnt = y_obj["total_count"]
+        wr = round((y_obj["win_count"] / cnt * 100), 1) if cnt > 0 else 0.0
+        yearly_summary_list.append({
+            "tahun": yr,
+            "total_pnl": y_obj["total_pnl"],
+            "win_count": y_obj["win_count"],
+            "loss_count": y_obj["loss_count"],
+            "total_count": cnt,
+            "win_rate": wr,
+            "jumlah_bulan": len(y_obj["months"])
+        })
+
+    # Urutkan dari bulan terbaru ke bulan terlama (untuk digeser)
+    monthly_trades_list = sorted(monthly_groups.values(), key=lambda x: x["ym"], reverse=True)
+
+    skor_wr = min(win_rate, 100)
+    skor_pf = min(profit_factor * 35, 100)
+    skor_dd = max(100 - (max_dd_pct * 5), 0)
+    skor_wl = min(wl_ratio * 50, 100)
+    skor_konsistensi = min(total_trades * 5, 100)
+    skor_total = round((skor_wr + skor_pf + skor_dd + skor_wl + skor_konsistensi) / 5, 2)
+
+    progres_target = round((saldo / target * 100), 2) if target > 0 else 0
 
     return {
-        "summary": {
-            "total_dp": float(summary["total_dp"]),
-            "total_wd": float(summary["total_wd"]),
-            "total_entry": float(summary["total_entry"]),
-        },
-        "transactions": [
-            {
-                "id": r["id"],
-                "tx_type": r["tx_type"],
-                "amount": float(r["amount"]),
-                "note": r["note"],
-                "source": r["source"],
-                "actor": r["actor"],
-                "created_at": r["created_at"].isoformat(),
-            }
-            for r in rows
-        ],
+        "brand": NAMA_BRAND,
+        "gaya": GAYA_TRADING,
+        "tanggal_hari_ini": datetime.now(WIB).strftime("%A, %d %b %Y - %H:%M WIB").upper(),
+        "saldo": saldo,
+        "total_kas": total_kas,
+        "target": target,
+        "progres_target": min(progres_target, 100),
+        "progres_target_raw": progres_target,
+        "net_pnl": net_pnl,
+        "win_rate": win_rate,
+        "win_count": win_count,
+        "loss_count": loss_count,
+        "be_count": be_count,
+        "profit_factor": profit_factor,
+        "expectancy": expectancy,
+        "wl_ratio": wl_ratio,
+        "total_trades": total_trades,
+        "hari_trading": len(harian_list),
+        "hari_terbaik": hari_terbaik,
+        "hari_terburuk": hari_terburuk,
+        "avg_win": avg_win,
+        "avg_loss": avg_loss,
+        "max_dd": max_dd,
+        "max_dd_pct": max_dd_pct,
+        "win_streak": cur_win,
+        "max_win_streak": max_win,
+        "max_loss_streak": max_loss,
+        "long_count": len(longs),
+        "short_count": len(shorts),
+        "long_pct": round(len(longs) / total_trades * 100) if total_trades else 0,
+        "short_pct": round(len(shorts) / total_trades * 100) if total_trades else 0,
+        "long_wr": long_win_rate,
+        "short_wr": short_win_rate,
+        "skor_total": skor_total,
+        "radar": [round(skor_pf, 1), round(skor_konsistensi, 1), round(skor_dd, 1), round(skor_wr, 1), round(skor_wl, 1)],
+        "equity_curve": equity_curve,
+        "pair_list": pair_list,
+        "sesi_map": sesi_map,
+        "hari_map": hari_map,
+        "jam_map": dict(sorted(jam_map.items())),
+        "harian_list": harian_list,
+        "monthly_trades_list": monthly_trades_list,
+        "yearly_summary_list": yearly_summary_list
     }
 
 
-@app.post("/api/transactions")
-async def create_transaction_api(payload: TransactionCreate):
-    try:
-        tx = await insert_transaction(
-            tx_type=payload.tx_type,
-            amount=payload.amount,
-            note=payload.note,
-            source="web",
-            actor=payload.actor,
-        )
-        return {
-            "id": tx["id"],
-            "tx_type": tx["tx_type"],
-            "amount": float(tx["amount"]),
-            "note": tx["note"],
-            "source": tx["source"],
-            "actor": tx["actor"],
-            "created_at": tx["created_at"].isoformat(),
-        }
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+@app.route("/")
+def index():
+    stats = hitung_statistik()
+    return render_template("index.html", stats=stats)
 
 
-@app.get("/api/transactions/export")
-async def export_transactions_csv():
-    async with db_pool.acquire() as conn:
-        rows = await conn.fetch(
-            "SELECT id, tx_type, amount, note, source, actor, created_at FROM transactions ORDER BY created_at DESC, id DESC"
-        )
+@app.route("/api/stats")
+def api_stats():
+    return jsonify(hitung_statistik())
 
-    buf = io.StringIO()
-    writer = csv.writer(buf)
-    writer.writerow(["ID", "Jenis", "Nominal", "Catatan Manual", "Sumber", "Actor", "Waktu"])
-    for r in rows:
-        writer.writerow([r["id"], r["tx_type"], r["amount"], r["note"], r["source"], r["actor"], r["created_at"].isoformat()])
 
-    buf.seek(0)
-    filename = f"transaksi-{datetime.now().strftime('%Y-%m-%d')}.csv"
-    return StreamingResponse(
-        iter([buf.getvalue()]),
-        media_type="text/csv",
-        headers={"Content-Disposition": f"attachment; filename={filename}"},
-    )
+# ==============================================================================
+# 5. ENDPOINT WEBHOOK TELEGRAM & INISIALISASI
+# ==============================================================================
+WEBHOOK_PATH = f"/webhook/{TELEGRAM_BOT_TOKEN}"
+
+
+@app.route(WEBHOOK_PATH, methods=["POST"])
+def receive_webhook():
+    if request.headers.get("content-type") == "application/json":
+        json_string = request.get_data().decode("utf-8")
+        update = telebot.types.Update.de_json(json_string)
+        bot.process_new_updates([update])
+        return "", 200
+    else:
+        abort(403)
+
+
+@app.route("/set-webhook")
+def manual_set_webhook():
+    domain = RAILWAY_DOMAIN or request.host
+    webhook_url = f"https://{domain}{WEBHOOK_PATH}"
+    bot.remove_webhook()
+    time.sleep(0.5)
+    sukses = bot.set_webhook(url=webhook_url)
+    return jsonify({"status": "ok" if sukses else "gagal", "webhook_url": webhook_url})
+
+
+def setup_webhook_otomatis():
+    if RAILWAY_DOMAIN:
+        webhook_url = f"https://{RAILWAY_DOMAIN}{WEBHOOK_PATH}"
+        try:
+            bot.remove_webhook()
+            time.sleep(0.5)
+            bot.set_webhook(url=webhook_url)
+            print(f"✅ Webhook aktif di: {webhook_url}")
+        except Exception as e:
+            print(f"⚠️ Gagal mengatur webhook otomatis: {e}")
+
+
+init_db()
+setup_webhook_otomatis()
+
+if __name__ == "__main__":
+    print(f"🌐 Web Dashboard aktif di http://0.0.0.0:{PORT_WEB}")
+    app.run(host="0.0.0.0", port=PORT_WEB, debug=False)
