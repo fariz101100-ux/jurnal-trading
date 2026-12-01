@@ -52,6 +52,9 @@
     <button onclick="switchTab('tab4')" id="btn-tab4" class="tab-btn bg-white border border-[#E5E2D7] px-4 py-2 rounded-lg text-xs font-semibold text-gray-600 transition">
       Rekap Bulanan & Tahunan
     </button>
+    <button onclick="switchTab('tab5')" id="btn-tab5" class="tab-btn bg-white border border-[#E5E2D7] px-4 py-2 rounded-lg text-xs font-semibold text-gray-600 transition">
+      Riwayat Deposit & Withdraw
+    </button>
   </div>
 
   <!-- TAB 1 -->
@@ -486,6 +489,111 @@
                 Lihat Detail
               </button>
             </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+
+  <!-- TAB 5: RIWAYAT DEPOSIT, WITHDRAW & JEJAK PERUBAHAN SALDO -->
+  <div id="tab5" class="tab-content hidden space-y-5">
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div class="card p-4">
+        <p class="text-[11px] uppercase text-gray-400 font-semibold">Total Deposit</p>
+        <p class="text-lg font-bold mono text-profit mt-1">+${{ "{:,.2f}".format(stats.total_deposit) }}</p>
+        <p class="text-[11px] text-gray-400">Dana masuk (bertambah)</p>
+      </div>
+      <div class="card p-4">
+        <p class="text-[11px] uppercase text-gray-400 font-semibold">Total Withdraw</p>
+        <p class="text-lg font-bold mono text-loss mt-1">-${{ "{:,.2f}".format(stats.total_withdraw) }}</p>
+        <p class="text-[11px] text-gray-400">Dana ditarik (berkurang)</p>
+      </div>
+      <div class="card p-4">
+        <p class="text-[11px] uppercase text-gray-400 font-semibold">Hasil Trading (Net PnL)</p>
+        <p class="text-lg font-bold mono mt-1 {{ 'text-profit' if stats.net_pnl >= 0 else 'text-loss' }}">
+          {{ '+' if stats.net_pnl > 0 else ('-' if stats.net_pnl < 0 else '') }}${{ "{:,.2f}".format(stats.net_pnl|abs) }}
+        </p>
+        <p class="text-[11px] text-gray-400">Dari profit & loss trade</p>
+      </div>
+      <div class="card p-4">
+        <p class="text-[11px] uppercase text-gray-400 font-semibold">Saldo Terkini</p>
+        <p class="text-lg font-bold mono mt-1">${{ "{:,.2f}".format(stats.saldo) }}</p>
+        <p class="text-[11px] text-gray-400">Kas bersih + PnL trade</p>
+      </div>
+    </div>
+
+    <!-- Riwayat Khusus Deposit & Withdraw -->
+    <div class="card p-5 overflow-x-auto">
+      <h4 class="font-bold text-sm mb-1">Riwayat Deposit & Withdraw</h4>
+      <p class="text-xs text-gray-400 mb-4">Catatan setoran modal (Deposit) dan penarikan dana (Withdraw)</p>
+      <table class="w-full text-left text-xs mono">
+        <thead>
+          <tr class="border-b border-gray-200 text-gray-400">
+            <th class="py-2">WAKTU</th>
+            <th class="py-2 text-center">JENIS</th>
+            <th class="py-2">KETERANGAN</th>
+            <th class="py-2 text-center">EFEK SALDO</th>
+            <th class="py-2 text-right">NOMINAL ($)</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-100">
+          {% for k in stats.kas_history_list %}
+          <tr>
+            <td class="py-3 whitespace-nowrap text-gray-500">{{ k.waktu }}</td>
+            <td class="py-3 text-center">
+              <span class="px-2 py-0.5 rounded text-[11px] font-bold {{ 'bg-[#E9F5F0] text-profit' if k.nominal >= 0 else 'bg-[#FCECE9] text-loss' }}">
+                {{ k.tipe }}
+              </span>
+            </td>
+            <td class="py-3">{{ k.catatan }}</td>
+            <td class="py-3 text-center text-gray-600">{{ k.arah_saldo }}</td>
+            <td class="py-3 text-right font-bold {{ 'text-profit' if k.nominal >= 0 else 'text-loss' }}">
+              {{ '+' if k.nominal > 0 else ('-' if k.nominal < 0 else '') }}${{ "{:,.2f}".format(k.nominal|abs) }}
+            </td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="5" class="py-5 text-center text-gray-400">Belum ada riwayat Deposit atau Withdraw.</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Jejak Lengkap: Bertambah / Berkurang Karena Deposit, Withdraw, atau Profit/Loss Trade -->
+    <div class="card p-5 overflow-x-auto">
+      <h4 class="font-bold text-sm mb-1">Jejak Perubahan Saldo (Deposit, Withdraw & Trade)</h4>
+      <p class="text-xs text-gray-400 mb-4">Menunjukkan asal penambahan saldo (Deposit atau Profit Trade) dan pengurangan saldo (Withdraw atau Loss Trade)</p>
+      <table class="w-full text-left text-xs mono">
+        <thead>
+          <tr class="border-b border-gray-200 text-gray-400">
+            <th class="py-2">WAKTU</th>
+            <th class="py-2">SUMBER TRANSAKSI</th>
+            <th class="py-2">PENYEBAB PERUBAHAN SALDO</th>
+            <th class="py-2 text-right">PERUBAHAN</th>
+            <th class="py-2 text-right">SALDO SETELAHNYA</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-100">
+          {% for m in stats.mutasi_saldo_list %}
+          <tr>
+            <td class="py-3 whitespace-nowrap text-gray-500">{{ m.waktu }}</td>
+            <td class="py-3 font-bold">{{ m.sumber }}</td>
+            <td class="py-3">
+              <span class="px-2 py-0.5 rounded text-[11px] font-semibold {{ 'bg-[#E9F5F0] text-profit' if m.perubahan > 0 else ('bg-[#FCECE9] text-loss' if m.perubahan < 0 else 'bg-gray-100 text-gray-600') }}">
+                {{ m.efek_saldo }}
+              </span>
+            </td>
+            <td class="py-3 text-right font-bold {{ 'text-profit' if m.perubahan > 0 else ('text-loss' if m.perubahan < 0 else 'text-gray-500') }}">
+              {{ '+' if m.perubahan > 0 else ('-' if m.perubahan < 0 else '') }}${{ "{:,.2f}".format(m.perubahan|abs) }}
+            </td>
+            <td class="py-3 text-right font-bold">${{ "{:,.2f}".format(m.saldo_setelah) }}</td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="5" class="py-5 text-center text-gray-400">Belum ada perubahan saldo tercatat.</td>
           </tr>
           {% endfor %}
         </tbody>
